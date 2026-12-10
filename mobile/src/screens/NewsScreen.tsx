@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,18 +8,24 @@ import {
   TouchableOpacity,
   Image,
   ActivityIndicator,
+  Modal,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../hooks/useTheme';
 import { api } from '../services/api';
+import { getScreenCache } from '../utils/screenCache';
+import { useCachedLoader } from '../hooks/useCachedLoader';
 import { NewsItem } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import FadeInView from '../components/FadeInView';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import PressableScale from '../components/PressableScale';
 import ErrorView from '../components/ErrorView';
 import { spacing, fontSize, borderRadius } from '../theme';
 import { timeAgo, truncate } from '../utils/helpers';
-import { openSafeWebUrl } from '../utils/safeLinks';
 
 const FILTERS: { key: string; label: string }[] = [
   { key: 'all', label: 'Everything' },
@@ -29,23 +35,36 @@ const FILTERS: { key: string; label: string }[] = [
   { key: 'news', label: '📰 News' },
 ];
 
+const NEWS_CACHE_TTL = 3 * 60_000;
+type NewsBundle = { items: NewsItem[] };
+
 export default function NewsScreen() {
   const insets = useSafeAreaInsets();
   const { colors, isLaunch } = useTheme();
   const tint = isLaunch ? '#22d3ee' : colors.primary;
 
   const [filter, setFilter] = useState('all');
-  const [items, setItems] = useState<NewsItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `news:${filter}:v1`;
+  const cached = useRef(getScreenCache<NewsBundle>(cacheKey, NEWS_CACHE_TTL)).current;
+  const [items, setItems] = useState<NewsItem[]>(cached?.items ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<NewsItem | null>(null);
+
+  const fetchNews = useCallback(async (): Promise<NewsBundle> => {
+    const data = await api.fun.news(filter, 'all');
+    return { items: data || [] };
+  }, [filter]);
+
+  const loadCached = useCachedLoader<NewsBundle>(cacheKey, fetchNews, NEWS_CACHE_TTL);
 
   const load = useCallback(
-    async (type = filter) => {
+    async (force = false) => {
       setError(null);
       try {
-        const data = await api.fun.news(type, 'all');
-        setItems(data || []);
+        const { data } = await loadCached(force);
+        setItems(data.items);
       } catch {
         setError('Could not load the news feed.');
       } finally {
@@ -53,21 +72,38 @@ export default function NewsScreen() {
         setRefreshing(false);
       }
     },
-    [filter]
+    [loadCached]
   );
 
   useEffect(() => {
-    setLoading(true);
-    load(filter);
-  }, [filter, load]);
+    if (!getScreenCache<NewsBundle>(cacheKey, NEWS_CACHE_TTL)) setLoading(true);
+    void load();
+  }, [cacheKey, load]);
+
+  // Auto refresh (keeps feed updated without manual reopen).
+  useFocusEffect(
+    useCallback(() => {
+      void load(true);
+      const t = setInterval(() => { void load(true); }, 60000);
+      return () => clearInterval(t);
+    }, [load])
+  );
 
   const onRefresh = () => {
     setRefreshing(true);
-    load(filter);
+    void load(true);
   };
 
   const open = (item: NewsItem) => {
-    openSafeWebUrl(item.id ? `/news/${encodeURIComponent(item.id)}` : '/news', '/news');
+    setSelected(item);
+  };
+
+  const openSource = async (url?: string) => {
+    if (!url) return;
+    try {
+      const safe = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+      await Linking.openURL(safe);
+    } catch {}
   };
 
   const hero = items[0];
@@ -75,6 +111,7 @@ export default function NewsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader title="Anime News" emoji="📰" subtitle="Fresh from the ZyniVerse feed" accent={tint} />
 
       <ScrollView
@@ -119,7 +156,7 @@ export default function NewsScreen() {
             <ActivityIndicator color={tint} size="large" />
           </View>
         ) : error ? (
-          <ErrorView message={error} onRetry={() => load(filter)} />
+          <ErrorView message={error} onRetry={() => void load(true)} />
         ) : items.length === 0 ? (
           <View style={styles.center}>
             <Text style={styles.emptyEmoji}>📭</Text>
@@ -133,7 +170,7 @@ export default function NewsScreen() {
             {hero && (
               <FadeInView delay={20}>
                 <PressableScale onPress={() => open(hero)}>
-                  <View style={[styles.heroCard, { borderColor: colors.border }]}>
+                  <NeonSurface tint={tint} active style={[styles.heroCard, { borderColor: colors.border }]}>
                     {hero.image ? (
                       <Image source={{ uri: hero.image }} style={styles.heroImage} resizeMode="cover" />
                     ) : (
@@ -157,7 +194,7 @@ export default function NewsScreen() {
                         {timeAgo(hero.publishedAt)} · tap to read
                       </Text>
                     </View>
-                  </View>
+                  </NeonSurface>
                 </PressableScale>
               </FadeInView>
             )}
@@ -166,7 +203,7 @@ export default function NewsScreen() {
             {rest.map((n, i) => (
               <FadeInView key={n.id || `${i}`} delay={60 + Math.min(i * 40, 400)} offset={10}>
                 <PressableScale onPress={() => open(n)}>
-                  <View style={[styles.row, { borderBottomColor: colors.border }]}>
+                  <NeonSurface tint={tint} style={[styles.row, { borderBottomColor: colors.border }]}>
                     {n.image ? (
                       <Image source={{ uri: n.image }} style={styles.thumb} />
                     ) : (
@@ -185,13 +222,54 @@ export default function NewsScreen() {
                         {timeAgo(n.publishedAt)}
                       </Text>
                     </View>
-                  </View>
+                  </NeonSurface>
                 </PressableScale>
               </FadeInView>
             ))}
           </View>
         )}
       </ScrollView>
+
+      <Modal visible={!!selected} animationType="slide" transparent onRequestClose={() => setSelected(null)}>
+        <View style={styles.modalWrap}>
+          <PressableScale onPress={() => setSelected(null)} style={styles.modalBackdrop} scaleTo={1}>
+            <View style={{ flex: 1 }} />
+          </PressableScale>
+          <View style={[styles.modalSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}> 
+            <View style={[styles.modalHandle, { backgroundColor: colors.border }]} />
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}>
+              {selected?.image ? <Image source={{ uri: selected.image }} style={styles.modalImage} resizeMode="cover" /> : null}
+              <View style={{ padding: spacing.md }}>
+                <View style={[styles.sourceTag, { backgroundColor: `${tint}1f` }]}> 
+                  <Text style={[styles.sourceText, { color: tint }]}>{selected?.source || 'ZYNIVERSE'}</Text>
+                </View>
+                <Text style={[styles.heroTitle, { color: colors.text }]}>{selected?.title}</Text>
+                <Text style={[styles.time, { color: colors.textDim }]}>{timeAgo(selected?.publishedAt)}</Text>
+                <Text style={[styles.modalBody, { color: colors.textMuted }]}>{selected?.summary || 'No details available.'}</Text>
+                {!!selected?.tags?.length && (
+                  <View style={styles.tagRow}>
+                    {selected.tags.slice(0, 8).map((tag) => (
+                      <View key={tag} style={[styles.tagChip, { borderColor: `${tint}44`, backgroundColor: `${tint}12` }]}> 
+                        <Text style={[styles.tagText, { color: tint }]}>{tag}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: spacing.md }}>
+                  {!!selected?.url && (
+                    <PressableScale onPress={() => void openSource(selected.url)} style={[styles.modalBtn, { backgroundColor: tint }]}> 
+                      <Text style={styles.modalBtnText}>Open source</Text>
+                    </PressableScale>
+                  )}
+                  <PressableScale onPress={() => setSelected(null)} style={[styles.modalBtn, { backgroundColor: colors.surfaceLight, borderWidth: 1, borderColor: colors.border }]}> 
+                    <Text style={[styles.modalBtnText, { color: colors.text }]}>Close</Text>
+                  </PressableScale>
+                </View>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -209,7 +287,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   filterText: {
-    fontSize: 11,
+    fontSize: 12,
   },
   center: {
     paddingVertical: spacing.xxl,
@@ -250,7 +328,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   sourceText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1,
   },
@@ -265,7 +343,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   time: {
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 8,
   },
   row: {
@@ -285,8 +363,19 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   rowSummary: {
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
     marginTop: 3,
   },
+  modalWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
+  modalBackdrop: { ...StyleSheet.absoluteFillObject },
+  modalSheet: { maxHeight: '88%', borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, overflow: 'hidden' },
+  modalHandle: { width: 42, height: 4, borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 6 },
+  modalImage: { width: '100%', height: 220, backgroundColor: '#111' },
+  modalBody: { fontSize: fontSize.sm, lineHeight: 22, marginTop: 12 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  tagChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
+  tagText: { fontSize: 11, fontWeight: '700' },
+  modalBtn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },
+  modalBtnText: { color: '#081018', fontWeight: '800', fontSize: 12 },
 });

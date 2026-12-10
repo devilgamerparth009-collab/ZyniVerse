@@ -20,6 +20,8 @@ import { api } from '../services/api';
 import { TvChannelEntry, TvTimeSlot } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import PressableScale from '../components/PressableScale';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import FadeInView from '../components/FadeInView';
 import AdBanner from '../components/AdBanner';
 import { spacing, borderRadius } from '../theme';
@@ -403,12 +405,13 @@ export default function TVGuideScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#22d3ee" intensity={0.7} />
       <ScreenHeader
-        title="TV & Streaming"
+        title="TV Schedule"
         subtitle={
           updatedLabel
             ? `${channels.length} channels · ${totalSlots} airings · ${updatedLabel}`
-            : 'Live TV · Channel numbers · New drops'
+            : 'Channel schedule · Airing times · New drops'
         }
         emoji="📺"
         accent={tint}
@@ -420,7 +423,7 @@ export default function TVGuideScreen() {
       >
         {/* Command centre: day, live count and coverage at a glance */}
         <FadeInView delay={0}>
-          <View style={[styles.hero, { backgroundColor: colors.surface, borderColor: `${tint}44` }]}>
+          <NeonSurface tint={tint} active style={[styles.hero, { backgroundColor: colors.surface, borderColor: `${tint}44` }]}>
             <View pointerEvents="none" style={[styles.heroGlow, { backgroundColor: `${tint}22` }]} />
             <View style={styles.heroTop}>
               <View
@@ -446,8 +449,8 @@ export default function TVGuideScreen() {
             <Text style={[styles.heroTitle, { color: colors.text }]}>What’s on right now</Text>
             <Text style={[styles.heroSub, { color: colors.textMuted }]}>
               {totalSlots > 0
-                ? `${channels.length} channels · ${totalSlots} airings · ${offline ? 'offline guide' : 'Live TV'}`
-                : 'Loading the live guide…'}
+                ? `${channels.length} channels · ${totalSlots} airings · ${offline ? 'offline guide' : 'schedule guide'}`
+                : 'Loading the schedule guide…'}
             </Text>
             <View style={styles.heroStats}>
               {[
@@ -463,7 +466,7 @@ export default function TVGuideScreen() {
                 </View>
               ))}
             </View>
-          </View>
+          </NeonSurface>
         </FadeInView>
 
         {/* Live now strip */}
@@ -486,9 +489,10 @@ export default function TVGuideScreen() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.liveStrip}>
             {liveNow.map(({ entry, slot }, i) => (
               <FadeInView key={entry.channel.id} delay={40 + i * 40} offset={10}>
+                <NeonSurface tint={entry.channel.color} style={styles.liveCard}>
                 <PressableScale
                   onPress={() => setActiveChannel(entry)}
-                  style={[styles.liveCard, { backgroundColor: colors.surface, borderColor: `${entry.channel.color}88` }]}
+                  style={{ backgroundColor: 'transparent', borderWidth: 0, padding: 0 }}
                 >
                   <View
                     pointerEvents="none"
@@ -519,6 +523,7 @@ export default function TVGuideScreen() {
                     />
                   </View>
                 </PressableScale>
+                </NeonSurface>
               </FadeInView>
             ))}
           </ScrollView>
@@ -590,7 +595,7 @@ export default function TVGuideScreen() {
             {([
               { key: 'all', label: `All ${channels.length || ''}`.trim() },
               { key: 'tv', label: '📡 Linear TV' },
-              { key: 'streaming', label: '🌐 Streaming' },
+              { key: 'streaming', label: '🌐 Digital' },
             ] as const).map((f) => {
               const active = filter === f.key;
               return (
@@ -901,10 +906,10 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: borderRadius.full,
   },
-  heroLiveText: { fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  heroLiveText: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
   heroDate: { fontSize: 11, fontWeight: '700' },
   heroTitle: { fontSize: 20, fontWeight: '900', letterSpacing: -0.4 },
-  heroSub: { fontSize: 11.5, marginTop: 3, lineHeight: 16 },
+  heroSub: { fontSize: 12.5, marginTop: 3, lineHeight: 16 },
   heroStats: { flexDirection: 'row', gap: 8, marginTop: spacing.md },
   heroStat: {
     flex: 1,
@@ -914,7 +919,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   heroStatValue: { fontSize: 18, fontWeight: '900' },
-  heroStatLabel: { fontSize: 9, fontWeight: '700', letterSpacing: 0.4, marginTop: 1 },
+  heroStatLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.4, marginTop: 1 },
   liveHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -955,7 +960,7 @@ const styles = StyleSheet.create({
   liveBadgeText: { color: '#fff', fontSize: 8, fontWeight: '900', letterSpacing: 1 },
   liveChannel: { fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
   liveShow: { fontSize: 13, fontWeight: '800', marginTop: 3, lineHeight: 17 },
-  liveTime: { fontSize: 10, marginTop: 6, fontWeight: '600' },
+  liveTime: { fontSize: 12, marginTop: 6, fontWeight: '600' },
   liveProgressTrack: { height: 3, borderRadius: 2, marginTop: 8, overflow: 'hidden' },
   liveProgressFill: { height: 3, borderRadius: 2 },
   dayRow: { paddingHorizontal: spacing.md, gap: 8, paddingBottom: spacing.sm },
@@ -984,7 +989,7 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 13, paddingVertical: 0 },
   filterRow: { flexDirection: 'row', gap: 8, paddingHorizontal: spacing.md, marginTop: spacing.md, marginBottom: spacing.sm },
   filterChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: borderRadius.full, borderWidth: 1 },
-  filterText: { fontSize: 11, fontWeight: '700' },
+  filterText: { fontSize: 12, fontWeight: '700' },
   listHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -994,7 +999,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   listHeadTitle: { fontSize: 10, fontWeight: '900', letterSpacing: 1.2 },
-  listHeadHint: { fontSize: 10 },
+  listHeadHint: { fontSize: 12 },
   tileGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1036,8 +1041,8 @@ const styles = StyleSheet.create({
   },
   tileLiveText: { color: '#fff', fontSize: 7.5, fontWeight: '900', letterSpacing: 0.8 },
   tileName: { fontSize: 13, fontWeight: '800', marginTop: 9 },
-  tileShow: { fontSize: 11.5, lineHeight: 15, marginTop: 3, minHeight: 30 },
-  tileTime: { fontSize: 9.5, fontWeight: '600', marginTop: 2 },
+  tileShow: { fontSize: 12.5, lineHeight: 15, marginTop: 3, minHeight: 30 },
+  tileTime: { fontSize: 11.5, fontWeight: '600', marginTop: 2 },
   tileFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1045,7 +1050,7 @@ const styles = StyleSheet.create({
     marginTop: 'auto',
     paddingTop: 7,
   },
-  tileOpen: { fontSize: 9.5, fontWeight: '900' },
+  tileOpen: { fontSize: 11.5, fontWeight: '900' },
   grid: { paddingHorizontal: spacing.md, gap: 10 },
   channelCard: {
     flexDirection: 'row',
@@ -1062,13 +1067,13 @@ const styles = StyleSheet.create({
   channelName: { flex: 1, fontSize: 14, fontWeight: '800' },
   typePill: { borderWidth: 1, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },
   typePillText: { fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
-  nowText: { fontSize: 11.5, marginTop: 4 },
+  nowText: { fontSize: 12.5, marginTop: 4 },
   progressTrack: { height: 3, borderRadius: 2, marginTop: 7, overflow: 'hidden' },
   progressFill: { height: 3, borderRadius: 2 },
   cardFooter: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 5 },
   offlineTag: { fontSize: 8, fontWeight: '900', letterSpacing: 0.8 },
-  countTag: { fontSize: 9, fontWeight: '700' },
-  dth: { fontSize: 9, flexShrink: 1 },
+  countTag: { fontSize: 11, fontWeight: '700' },
+  dth: { fontSize: 11, flexShrink: 1 },
   chevron: { fontSize: 22, fontWeight: '300' },
   skeletonCard: {
     flexDirection: 'row',
@@ -1104,7 +1109,7 @@ const styles = StyleSheet.create({
   sheetGrabber: { width: 42, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: 12 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: spacing.md },
   sheetTitle: { fontSize: 18, fontWeight: '900' },
-  sheetMeta: { fontSize: 11, marginTop: 2 },
+  sheetMeta: { fontSize: 12, marginTop: 2 },
   closeBtn: { padding: 6 },
   slotRow: {
     flexDirection: 'row',
@@ -1121,9 +1126,9 @@ const styles = StyleSheet.create({
   slotRail: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 },
   slotTime: { width: 46 },
   slotStart: { fontSize: 13, fontWeight: '800' },
-  slotEnd: { fontSize: 10 },
+  slotEnd: { fontSize: 12 },
   slotShow: { fontSize: 13, fontWeight: '700' },
-  slotDesc: { fontSize: 11, marginTop: 2 },
+  slotDesc: { fontSize: 12, marginTop: 2 },
   nowPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   nowPillText: { color: '#0b0b10', fontSize: 8, fontWeight: '900' },
   emptySheet: { alignItems: 'center', paddingVertical: 30, paddingHorizontal: 20 },

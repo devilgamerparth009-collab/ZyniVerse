@@ -61,6 +61,9 @@ function routeForPath(rawPath: string, params: URLSearchParams): DeepLinkTarget 
   if (/^\/settings$/.test(path)) return { name: 'Settings' };
   if (/^\/notifications$/.test(path)) return { name: 'Notifications' };
   if (/^\/stories?$/.test(path)) return { name: 'Stories' };
+  if ((found = match(/^\/(?:watch-party|watchparty)\/([a-z0-9_-]+)$/))) {
+    return { name: 'WatchPartyRoom', params: { id: found[1] } };
+  }
   if (/^\/(?:watch-party|watchparty)$/.test(path)) return { name: 'WatchParty' };
   if (/^\/manga(?:\/.*)?$/.test(path)) return { name: 'Manga' };
   if (/^\/dubbed$/.test(path)) return { name: 'Dubbed' };

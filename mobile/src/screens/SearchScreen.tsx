@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -18,6 +19,7 @@ import { useTabBarMetrics } from '../hooks/useTabBarHeight';
 import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
 import { alpha, neon, radius } from '../theme/cinematic';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { api } from '../services/api';
 import { Anime, SearchSuggestion } from '../types';
 import AnimeCard, { GRID_CARD_WIDTH } from '../components/AnimeCard';
@@ -210,7 +212,7 @@ export default function SearchScreen() {
       );
     }
     return (
-      <FlatList
+      <FlatList {...LIST_PERF}
         data={results}
         keyExtractor={(item) => String(item.id)}
         numColumns={2}
@@ -242,10 +244,10 @@ export default function SearchScreen() {
     <View style={[styles.container, { paddingTop: insets.top + spacing.sm, backgroundColor: colors.background }]}>
       <AmbientGlow tint={primaryColor} tintAlt={neon.magenta} intensity={0.85} />
       <FadeInView delay={0} style={styles.header}>
-        <View>
+        <NeonSurface tint={primaryColor} active style={styles.headerPanel}>
           <Text style={[styles.eyebrow, { color: neon.cyan }]}>SEARCH THE UNIVERSE</Text>
           <Text style={[styles.title, { color: colors.text }]}>Discover</Text>
-        </View>
+        </NeonSurface>
         <TouchableOpacity
           onPress={() => navigation.navigate('Recommendations')}
           style={[styles.forYou, { borderColor: alpha(primaryColor, 0.4), backgroundColor: alpha(primaryColor, 0.12) }]}
@@ -255,59 +257,63 @@ export default function SearchScreen() {
         </TouchableOpacity>
       </FadeInView>
 
-      <FadeInView delay={60} style={styles.searchBar}>
-        <Ionicons name="search" size={19} color={primaryColor} style={styles.searchIcon} />
-        <TextInput
-          style={styles.input}
-          placeholder="Search anime, movies, OVAs…"
-          placeholderTextColor={colors.textDim}
-          value={query}
-          onChangeText={(t) => {
-            setQuery(t);
-            if (searched) {
-              setSearched(false);
-              setResults([]);
-            }
-          }}
-          onSubmitEditing={() => runSearch(query)}
-          returnKeyType="search"
-          autoCorrect={false}
-        />
-        {query.length > 0 && (
-          <TouchableOpacity onPress={clearSearch} style={styles.clearButton}>
-            <Text style={styles.clearText}>✕</Text>
-          </TouchableOpacity>
-        )}
+      <FadeInView delay={60} style={styles.searchBarWrap}>
+        <NeonSurface tint={primaryColor} style={styles.searchBar}>
+          <Ionicons name="search" size={19} color={primaryColor} style={styles.searchIcon} />
+          <TextInput
+            style={styles.input}
+            placeholder="Search anime, movies, OVAs…"
+            placeholderTextColor={colors.textDim}
+            value={query}
+            onChangeText={(t) => {
+              setQuery(t);
+              if (searched) {
+                setSearched(false);
+                setResults([]);
+              }
+            }}
+            onSubmitEditing={() => runSearch(query)}
+            returnKeyType="search"
+            autoCorrect={false}
+          />
+          {query.length > 0 && (
+            <TouchableOpacity onPress={clearSearch} style={styles.clearButton}>
+              <Text style={styles.clearText}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </NeonSurface>
       </FadeInView>
 
       {showingSuggestions && (
-        <FadeInView delay={0} style={styles.suggestionsBox}>
-          {suggesting && (
-            <ActivityIndicator style={{ padding: spacing.sm }} color={colors.primary} size="small" />
-          )}
-          {suggestions.map((s) => (
-            <TouchableOpacity
-              key={s.id}
-              style={styles.suggestionRow}
-              onPress={() => {
-                saveHistory(s.title);
-                navigation.navigate('AnimeDetail', { id: s.id, title: s.title });
-              }}
-            >
-              <SafeImage uri={s.poster} style={styles.suggestionImage} fallbackLabel={s.title} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.suggestionTitle} numberOfLines={1}>
-                  {s.title}
-                </Text>
-                <Text style={styles.suggestionMeta} numberOfLines={1}>
-                  {[s.format, s.year, s.episodes ? `${s.episodes} eps` : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              </View>
-              <Text style={styles.suggestionArrow}>→</Text>
-            </TouchableOpacity>
-          ))}
+        <FadeInView delay={0} style={styles.suggestionsWrap}>
+          <NeonSurface tint={primaryColor} style={styles.suggestionsBox}>
+            {suggesting && (
+              <ActivityIndicator style={{ padding: spacing.sm }} color={colors.primary} size="small" />
+            )}
+            {suggestions.map((s) => (
+              <TouchableOpacity
+                key={s.id}
+                style={styles.suggestionRow}
+                onPress={() => {
+                  saveHistory(s.title);
+                  navigation.navigate('AnimeDetail', { id: s.id, title: s.title });
+                }}
+              >
+                <SafeImage uri={s.poster} style={styles.suggestionImage} fallbackLabel={s.title} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.suggestionTitle} numberOfLines={1}>
+                    {s.title}
+                  </Text>
+                  <Text style={styles.suggestionMeta} numberOfLines={1}>
+                    {[s.format, s.year, s.episodes ? `${s.episodes} eps` : null]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                </View>
+                <Text style={styles.suggestionArrow}>→</Text>
+              </TouchableOpacity>
+            ))}
+          </NeonSurface>
         </FadeInView>
       )}
 
@@ -377,28 +383,26 @@ export default function SearchScreen() {
               contentContainerStyle={styles.exploreRow}
             >
               {EXPLORE_ITEMS.map((item) => (
-                <PressableScale
-                  key={item.key}
-                  accessibilityLabel={`Explore ${item.label}`}
-                  onPress={() => navigation.navigate(item.route, item.params)}
-                  style={[
-                    styles.exploreCard,
-                    { backgroundColor: colors.surface, borderColor: `${item.tint}55` },
-                  ]}
-                >
-                  <View style={[styles.exploreIcon, { backgroundColor: `${item.tint}22` }]}>
-                    <Text style={styles.exploreEmoji}>{item.icon}</Text>
-                  </View>
-                  <View style={styles.exploreCopy}>
-                    <Text style={[styles.exploreLabel, { color: colors.text }]} numberOfLines={1}>
-                      {item.label}
-                    </Text>
-                    <Text style={[styles.exploreSub, { color: colors.textMuted }]} numberOfLines={2}>
-                      {item.sub}
-                    </Text>
-                  </View>
-                  <Text style={[styles.exploreArrow, { color: colors.primary }]}>›</Text>
-                </PressableScale>
+                <NeonSurface key={item.key} tint={item.tint} style={styles.explorePanel}>
+                  <PressableScale
+                    accessibilityLabel={`Explore ${item.label}`}
+                    onPress={() => navigation.navigate(item.route, item.params)}
+                    style={styles.exploreCard}
+                  >
+                    <View style={[styles.exploreIcon, { backgroundColor: `${item.tint}22` }]}>
+                      <Text style={styles.exploreEmoji}>{item.icon}</Text>
+                    </View>
+                    <View style={styles.exploreCopy}>
+                      <Text style={[styles.exploreLabel, { color: colors.text }]} numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                      <Text style={[styles.exploreSub, { color: colors.textMuted }]} numberOfLines={2}>
+                        {item.sub}
+                      </Text>
+                    </View>
+                    <Text style={[styles.exploreArrow, { color: colors.primary }]}>›</Text>
+                  </PressableScale>
+                </NeonSurface>
               ))}
             </ScrollView>
           </FadeInView>
@@ -442,7 +446,12 @@ const styles = themed(() => ({
     paddingHorizontal: spacing.md,
     marginBottom: spacing.md,
   },
-  eyebrow: { fontSize: 9.5, fontWeight: '900', letterSpacing: 1.5 },
+  headerPanel: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  eyebrow: { fontSize: 10.5, fontWeight: '900', letterSpacing: 1.5 },
   title: {
     color: colors.text,
     fontSize: fontSize.xxl,
@@ -458,18 +467,16 @@ const styles = themed(() => ({
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  forYouText: { fontSize: 11, fontWeight: '800' },
+  forYouText: { fontSize: 12, fontWeight: '800' },
+  searchBarWrap: {
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+  },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     height: 50,
-    borderRadius: radius.card,
-    backgroundColor: alpha(colors.surface, 0.88),
-    borderWidth: 1,
-    borderColor: alpha(neon.cyan, 0.28),
   },
   searchIcon: { marginRight: spacing.sm },
   input: {
@@ -485,14 +492,12 @@ const styles = themed(() => ({
     color: colors.textDim,
     fontSize: 14,
   },
-  suggestionsBox: {
+  suggestionsWrap: {
     marginHorizontal: spacing.md,
     marginBottom: spacing.sm,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 0.5,
-    borderColor: colors.border,
-    overflow: 'hidden',
+  },
+  suggestionsBox: {
+    paddingVertical: spacing.xs,
   },
   suggestionRow: {
     flexDirection: 'row',
@@ -564,7 +569,7 @@ const styles = themed(() => ({
   },
   hintText: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: spacing.xs,
   },
   categoryGrid: {
@@ -608,13 +613,13 @@ const styles = themed(() => ({
   exploreRow: {
     gap: spacing.sm,
   },
-  exploreCard: {
+  explorePanel: {
     width: 210,
+  },
+  exploreCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     padding: spacing.sm + 2,
   },
   exploreIcon: {
@@ -627,7 +632,7 @@ const styles = themed(() => ({
   exploreEmoji: { fontSize: 19 },
   exploreCopy: { flex: 1 },
   exploreLabel: { fontSize: 13, fontWeight: '800' },
-  exploreSub: { fontSize: 10, marginTop: 2, lineHeight: 14 },
+  exploreSub: { fontSize: 12, marginTop: 2, lineHeight: 14 },
   exploreArrow: { fontSize: 20, fontWeight: '700' },
   genreChip: {
     paddingHorizontal: spacing.md,

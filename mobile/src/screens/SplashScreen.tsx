@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+﻿import React, { useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,553 +10,335 @@ import {
   Easing,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../hooks/useTheme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { flushPendingDeepLink, markSplashComplete } from '../services/deepLinks';
+import { alpha, isDarkColor, neon } from '../theme/cinematic';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
 import appConfig from '../../app.json';
 
-const { width, height } = Dimensions.get('window');
+const { width } = Dimensions.get('window');
 const WORDMARK = 'ZyniVerse'.split('');
-const APP_VERSION = appConfig?.expo?.version ?? '1.4.4';
+const APP_VERSION = appConfig?.expo?.version ?? '1.6.5';
 
-/* ------------------------------------------------------------------ */
-/* Manga speed lines                                                   */
-/* ------------------------------------------------------------------ */
-
-const SPEED_LINES = Array.from({ length: 22 }, (_, i) => ({
-  angle: (360 / 22) * i + (i % 3) * 1.6,
-  length: 96 + ((i * 37) % 120),
-  width: i % 4 === 0 ? 3 : i % 3 === 0 ? 2 : 1,
-  opacity: i % 5 === 0 ? 0.85 : i % 2 === 0 ? 0.5 : 0.3,
-}));
-
-function SpeedLines({ burst, color, colorAlt }: { burst: Animated.Value; color: string; colorAlt: string }) {
-  return (
-    <View pointerEvents="none" style={styles.speedLayer}>
-      {SPEED_LINES.map((line, i) => (
-        <Animated.View
-          key={`sl-${i}`}
-          style={{
-            position: 'absolute',
-            width: line.width,
-            height: line.length,
-            borderRadius: line.width,
-            backgroundColor: i % 3 === 0 ? colorAlt : color,
-            opacity: burst.interpolate({
-              inputRange: [0, 0.12, 0.55, 1],
-              outputRange: [0, line.opacity, line.opacity * 0.45, 0],
-            }),
-            transform: [
-              { rotate: `${line.angle}deg` },
-              {
-                translateY: burst.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [-70 - (i % 4) * 14, -250 - (i % 5) * 40],
-                }),
-              },
-              {
-                scaleY: burst.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0.25, 1, 1.35] }),
-              },
-            ],
-          }}
-        />
-      ))}
-    </View>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Katana slash wipe                                                   */
-/* ------------------------------------------------------------------ */
-
-function SlashBar({
-  progress,
-  color,
-  fromLeft,
-  thickness,
-  offset,
-}: {
-  progress: Animated.Value;
-  color: string;
-  fromLeft: boolean;
-  thickness: number;
-  offset: number;
-}) {
-  const distance = width * 1.9;
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        top: height * 0.34 + offset,
-        left: -width * 0.5,
-        width: distance,
-        height: thickness,
-        backgroundColor: color,
-        borderRadius: thickness,
-        transform: [
-          { rotate: '-19deg' },
-          {
-            translateX: progress.interpolate({
-              inputRange: [0, 0.45, 1],
-              outputRange: [fromLeft ? -distance : distance, 0, fromLeft ? distance : -distance],
-            }),
-          },
-          {
-            scaleY: progress.interpolate({ inputRange: [0, 0.2, 0.5, 1], outputRange: [0.2, 1, 1, 0.2] }),
-          },
-        ],
-      }}
-    />
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Sakura / ember sparks                                               */
-/* ------------------------------------------------------------------ */
-
-const SPARKS = Array.from({ length: 16 }, (_, i) => ({
-  id: i,
-  x: ((Math.sin(i * 2.1) * 0.5 + 0.5) * 0.9 + 0.05) * width,
-  y: ((Math.cos(i * 1.4) * 0.5 + 0.5) * 0.85 + 0.05) * height,
-  size: 3 + (i % 4),
-  delay: (i * 190) % 2200,
-  drift: (i % 2 === 0 ? 1 : -1) * (18 + (i % 5) * 9),
-  duration: 2600 + (i % 5) * 420,
-}));
-
-function Spark({
-  spark,
-  color,
-  colorAlt,
-}: {
-  spark: (typeof SPARKS)[number];
-  color: string;
-  colorAlt: string;
-}) {
-  const t = useRef(new Animated.Value(0)).current;
-  const reducedMotion = useReducedMotion();
-
-  useEffect(() => {
-    if (reducedMotion) {
-      t.setValue(1);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.delay(spark.delay),
-        Animated.timing(t, { toValue: 1, duration: spark.duration, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(t, { toValue: 0, duration: 0, useNativeDriver: true }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [t, spark.delay, spark.duration, reducedMotion]);
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        left: spark.x,
-        top: spark.y,
-        width: spark.size,
-        height: spark.size,
-        borderRadius: spark.id % 3 === 0 ? 1 : spark.size / 2,
-        backgroundColor: spark.id % 3 === 0 ? colorAlt : color,
-        opacity: t.interpolate({ inputRange: [0, 0.15, 0.7, 1], outputRange: [0, 0.9, 0.5, 0] }),
-        transform: [
-          { translateX: t.interpolate({ inputRange: [0, 1], outputRange: [0, spark.drift] }) },
-          { translateY: t.interpolate({ inputRange: [0, 1], outputRange: [0, -120 - spark.size * 8] }) },
-          { rotate: t.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '220deg'] }) },
-        ],
-      }}
-    />
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Manga halftone texture                                              */
-/* ------------------------------------------------------------------ */
-
-const HALFTONE = Array.from({ length: 30 }, (_, i) => ({
-  row: Math.floor(i / 6),
-  col: i % 6,
-}));
-
-function Halftone({ opacity, color }: { opacity: Animated.Value; color: string }) {
-  return (
-    <Animated.View pointerEvents="none" style={[styles.halftone, { opacity }]}>
-      {HALFTONE.map((dot, i) => (
-        <View
-          key={`ht-${i}`}
-          style={{
-            position: 'absolute',
-            left: dot.col * 15,
-            top: dot.row * 15,
-            width: 5,
-            height: 5,
-            borderRadius: 2.5,
-            backgroundColor: color,
-            opacity: 0.55 - (dot.row + dot.col) * 0.03,
-          }}
-        />
-      ))}
-    </Animated.View>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Screen                                                              */
-/* ------------------------------------------------------------------ */
+/**
+ * Three plain-language promises. The splash should answer "what is this app
+ * for?" before the home screen appears — not just show a logo.
+ */
+const CAPABILITIES = [
+  { key: 'discover', emoji: '🔎', title: 'Discover', sub: 'Trending, seasonal & hidden gems', tint: neon.cyan },
+  { key: 'track', emoji: '📌', title: 'Track', sub: 'Watchlist, ratings & episode progress', tint: neon.violet },
+  { key: 'fandom', emoji: '💬', title: 'Fandom', sub: 'Forum, clubs, polls & real events', tint: neon.magenta },
+];
 
 export default function SplashScreen() {
   const navigation = useNavigation<any>();
-  const { colors, isLaunch, isChristmas } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const reducedMotion = useReducedMotion();
-  const accent = isLaunch ? '#22d3ee' : isChristmas ? '#7dd3fc' : '#00ffe0';
-  const accentAlt = isLaunch ? '#8b5cf6' : isChristmas ? '#f472b6' : '#ff00e6';
+  const accent = colors.primary || neon.violet;
+  const accentAlt = colors.accent || neon.magenta;
+  const dark = isDarkColor(colors.background);
 
   const exitOpacity = useRef(new Animated.Value(1)).current;
   const exitScale = useRef(new Animated.Value(1)).current;
-
-  const burst = useRef(new Animated.Value(0)).current;
-  const slash = useRef(new Animated.Value(0)).current;
-  const flash = useRef(new Animated.Value(0)).current;
-
-  const logoScale = useRef(new Animated.Value(1.75)).current;
-  const logoOpacity = useRef(new Animated.Value(0)).current;
-  const logoGlow = useRef(new Animated.Value(0)).current;
-  const glint = useRef(new Animated.Value(-1)).current;
-
-  const ringScale = useRef(new Animated.Value(0.4)).current;
-  const ringOpacity = useRef(new Animated.Value(0)).current;
-
+  const markIn = useRef(new Animated.Value(0)).current;
+  const logoScale = useRef(new Animated.Value(0.9)).current;
+  const taglineIn = useRef(new Animated.Value(0)).current;
+  const taglineLift = useRef(new Animated.Value(10)).current;
   const letterAnims = useRef(WORDMARK.map(() => new Animated.Value(0))).current;
-  const episodeTag = useRef(new Animated.Value(0)).current;
-  const subtitleOpacity = useRef(new Animated.Value(0)).current;
-  const subtitleRise = useRef(new Animated.Value(0)).current;
-  const chipsOpacity = useRef(new Animated.Value(0)).current;
-  const halftoneOpacity = useRef(new Animated.Value(0)).current;
+  const capAnims = useRef(CAPABILITIES.map(() => new Animated.Value(0))).current;
   const progress = useRef(new Animated.Value(0)).current;
+  const ringSpin = useRef(new Animated.Value(0)).current;
+  const glowPulse = useRef(new Animated.Value(0.4)).current;
+
+  const finish = useCallback(() => {
+    markSplashComplete();
+    navigation.replace('MainTabs');
+    setTimeout(flushPendingDeepLink, 0);
+  }, [navigation]);
 
   useEffect(() => {
     if (reducedMotion) {
-      exitOpacity.setValue(1);
-      exitScale.setValue(1);
-      slash.setValue(1);
-      flash.setValue(0);
-      burst.setValue(1);
-      logoOpacity.setValue(1);
+      markIn.setValue(1);
       logoScale.setValue(1);
-      logoGlow.setValue(1);
-      glint.setValue(-1);
-      ringOpacity.setValue(0);
-      ringScale.setValue(2.4);
-      letterAnims.forEach((value) => value.setValue(1));
-      episodeTag.setValue(1);
-      subtitleOpacity.setValue(1);
-      subtitleRise.setValue(1);
-      chipsOpacity.setValue(1);
-      halftoneOpacity.setValue(1);
+      taglineIn.setValue(1);
+      taglineLift.setValue(0);
+      letterAnims.forEach((v) => v.setValue(1));
+      capAnims.forEach((v) => v.setValue(1));
       progress.setValue(1);
-      const quickTimer = setTimeout(() => {
-        markSplashComplete();
-        navigation.replace('MainTabs');
-        setTimeout(flushPendingDeepLink, 0);
-      }, 180);
+      const quickTimer = setTimeout(finish, 700);
       return () => clearTimeout(quickTimer);
     }
 
-    // 1. Opening slash — two blades cross the frame and leave a white flash.
-    Animated.sequence([
-      Animated.delay(120),
-      Animated.timing(slash, { toValue: 1, duration: 780, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+    Animated.parallel([
+      Animated.timing(markIn, {
+        toValue: 1,
+        duration: 460,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(logoScale, {
+        toValue: 1,
+        tension: 74,
+        friction: 11,
+        useNativeDriver: true,
+      }),
     ]).start();
 
-    Animated.sequence([
-      Animated.delay(380),
-      Animated.timing(flash, { toValue: 1, duration: 110, useNativeDriver: true }),
-      Animated.timing(flash, { toValue: 0, duration: 420, useNativeDriver: true }),
-    ]).start();
-
-    // 2. Manga speed-line burst behind the logo.
-    Animated.sequence([
-      Animated.delay(300),
-      Animated.timing(burst, { toValue: 1, duration: 900, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-    ]).start();
-
-    // 3. Impact frame: the logo overshoots, settles, then breathes.
-    Animated.sequence([
-      Animated.delay(420),
-      Animated.timing(logoOpacity, { toValue: 1, duration: 180, useNativeDriver: true }),
-      Animated.spring(logoScale, { toValue: 1, tension: 120, friction: 7, useNativeDriver: true }),
-    ]).start();
-
-    Animated.sequence([
-      Animated.delay(430),
-      Animated.timing(logoGlow, { toValue: 1, duration: 520, useNativeDriver: true }),
-    ]).start();
-
-    Animated.sequence([
-      Animated.delay(520),
-      Animated.parallel([
-        Animated.timing(ringOpacity, { toValue: 1, duration: 180, useNativeDriver: true }),
-        Animated.timing(ringScale, { toValue: 2.4, duration: 780, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      ]),
-      Animated.timing(ringOpacity, { toValue: 0, duration: 320, useNativeDriver: true }),
-    ]).start();
-
-    // 4. Logo glint sweep, repeated while the screen is up.
-    Animated.loop(
-      Animated.sequence([
-        Animated.delay(1150),
-        Animated.timing(glint, { toValue: 1, duration: 760, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        Animated.delay(700),
-        Animated.timing(glint, { toValue: -1, duration: 0, useNativeDriver: true }),
-      ])
+    Animated.stagger(
+      36,
+      letterAnims.map((v) =>
+        Animated.timing(v, {
+          toValue: 1,
+          duration: 400,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        })
+      )
     ).start();
 
-    // 5. Wordmark: each letter snaps in like a title card.
+    Animated.sequence([
+      Animated.delay(360),
+      Animated.parallel([
+        Animated.timing(taglineIn, { toValue: 1, duration: 420, useNativeDriver: true }),
+        Animated.timing(taglineLift, {
+          toValue: 0,
+          duration: 420,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]),
+    ]).start();
+
     Animated.stagger(
-      48,
-      letterAnims.map((v) =>
+      140,
+      capAnims.map((v) =>
         Animated.sequence([
-          Animated.delay(760),
-          Animated.spring(v, { toValue: 1, tension: 110, friction: 8, useNativeDriver: true }),
+          Animated.delay(120),
+          Animated.timing(v, {
+            toValue: 1,
+            duration: 380,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
         ])
       )
     ).start();
 
-    // 6. Episode tag + subtitle + chips.
-    Animated.sequence([
-      Animated.delay(820),
-      Animated.spring(episodeTag, { toValue: 1, tension: 70, friction: 9, useNativeDriver: true }),
-    ]).start();
-
-    Animated.sequence([
-      Animated.delay(1080),
-      Animated.parallel([
-        Animated.timing(subtitleOpacity, { toValue: 1, duration: 460, useNativeDriver: true }),
-        Animated.timing(subtitleRise, { toValue: 1, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      ]),
-    ]).start();
-
-    Animated.sequence([
-      Animated.delay(1320),
-      Animated.parallel([
-        Animated.timing(chipsOpacity, { toValue: 1, duration: 480, useNativeDriver: true }),
-        Animated.timing(halftoneOpacity, { toValue: 1, duration: 620, useNativeDriver: true }),
-      ]),
-    ]).start();
-
-    // 7. Loader.
     Animated.timing(progress, {
       toValue: 1,
-      duration: 2500,
-      delay: 380,
+      duration: 1900,
+      delay: 320,
       easing: Easing.inOut(Easing.cubic),
       useNativeDriver: false,
     }).start();
 
-    // 8. Exit: content punches in and dissolves.
     const timer = setTimeout(() => {
       Animated.parallel([
-        Animated.timing(exitOpacity, { toValue: 0, duration: 380, useNativeDriver: true }),
-        Animated.timing(exitScale, { toValue: 1.06, duration: 380, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-      ]).start(() => {
-        markSplashComplete();
-        navigation.replace('MainTabs');
-        setTimeout(flushPendingDeepLink, 0);
-      });
-    }, 3050);
+        Animated.timing(exitOpacity, { toValue: 0, duration: 340, useNativeDriver: true }),
+        Animated.timing(exitScale, {
+          toValue: 1.03,
+          duration: 340,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]).start(finish);
+    }, 2480);
 
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reducedMotion]);
+  }, [
+    capAnims,
+    exitOpacity,
+    exitScale,
+    finish,
+    letterAnims,
+    logoScale,
+    markIn,
+    progress,
+    reducedMotion,
+    taglineIn,
+    taglineLift,
+  ]);
 
   const barWidth = progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
-  const glintX = glint.interpolate({ inputRange: [-1, 1], outputRange: [-190, 190] });
-  const subtitleShift = subtitleRise.interpolate({ inputRange: [0, 1], outputRange: [12, 0] });
-  const flashOpacity = flash.interpolate({ inputRange: [0, 1], outputRange: [0, 0.55] });
 
+
+  useEffect(() => {
+    if (reducedMotion) { ringSpin.setValue(0); glowPulse.setValue(0.5); return; }
+    const spin = Animated.loop(Animated.timing(ringSpin, { toValue: 1, duration: 9000, easing: Easing.linear, useNativeDriver: true }));
+    const pulse = Animated.loop(Animated.sequence([
+      Animated.timing(glowPulse, { toValue: 0.9, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      Animated.timing(glowPulse, { toValue: 0.35, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+    ]));
+    spin.start(); pulse.start();
+    return () => { spin.stop(); pulse.stop(); };
+  }, [glowPulse, reducedMotion, ringSpin]);
   return (
     <Animated.View
       style={[
         styles.container,
-        { backgroundColor: '#05060d', opacity: exitOpacity, transform: [{ scale: exitScale }] },
+        {
+          backgroundColor: colors.background,
+          opacity: exitOpacity,
+          transform: [{ scale: exitScale }],
+        },
       ]}
     >
-      <StatusBar barStyle="light-content" backgroundColor="#05060d" translucent />
+      <StatusBar
+        barStyle={dark ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent
+      />
+      <AmbientGlow tint={accent} tintAlt={accentAlt} intensity={1.15} />
 
-      {/* Ambient wash */}
-      <View pointerEvents="none" style={[styles.ambient, { backgroundColor: accent, top: -height * 0.22, left: -width * 0.35 }]} />
-      <View pointerEvents="none" style={[styles.ambient, { backgroundColor: accentAlt, bottom: -height * 0.18, right: -width * 0.4, opacity: 0.1 }]} />
-
-      <SpeedLines burst={burst} color={accent} colorAlt={accentAlt} />
-
-      {SPARKS.map((spark) => (
-        <Spark key={`sp-${spark.id}`} spark={spark} color={accent} colorAlt={accentAlt} />
-      ))}
-
-      <Halftone opacity={halftoneOpacity} color={accent} />
-
-      {/* Impact flash */}
-      <Animated.View pointerEvents="none" style={[styles.flash, { opacity: flashOpacity }]} />
-
-      <SlashBar progress={slash} color={accent} fromLeft thickness={44} offset={-26} />
-      <SlashBar progress={slash} color={accentAlt} fromLeft={false} thickness={20} offset={30} />
-
-      {/* Title card */}
       <View style={styles.content}>
-        <Animated.View style={{ opacity: logoGlow, transform: [{ scale: logoGlow.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }] }}>
-          <View style={[styles.halo, { backgroundColor: accent, width: 260, height: 260, borderRadius: 130, opacity: 0.06 }]} />
-          <View style={[styles.halo, { backgroundColor: accent, width: 170, height: 170, borderRadius: 85, opacity: 0.09 }]} />
-        </Animated.View>
-
-        {/* Impact ring */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.impactRing,
-            {
-              borderColor: accent,
-              opacity: ringOpacity,
-              transform: [{ scale: ringScale }],
-            },
-          ]}
-        />
-
         <Animated.View
           style={[
-            styles.logoFrame,
+            styles.eyebrowPill,
             {
-              borderColor: accent,
-              shadowColor: accent,
-              opacity: logoOpacity,
-              transform: [{ scale: logoScale }],
+              backgroundColor: alpha(accent, 0.1),
+              borderColor: alpha(accent, 0.2),
+              opacity: markIn,
+              transform: [
+                { translateY: markIn.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+              ],
             },
           ]}
         >
-          <Image source={require('../assets/logo.png')} style={styles.logoImage} resizeMode="contain" />
+          <Text style={[styles.eyebrow, { color: accent }]}>✨ YOUR ANIME UNIVERSE</Text>
+        </Animated.View>
+
+        <View style={styles.logoWrap}>
+          <Animated.View style={[styles.logoGlow, { backgroundColor: accent, opacity: glowPulse, transform: [{ scale: logoScale }] }]} />
+          <Animated.View style={[styles.logoRing, { borderColor: alpha(accent, 0.35), transform: [{ rotate: ringSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }, { scale: logoScale }] }]}>
+            <View style={[styles.ringDot, { backgroundColor: accentAlt }]} />
+          </Animated.View>
           <Animated.View
-            pointerEvents="none"
             style={[
-              styles.glint,
-              { backgroundColor: '#ffffff', transform: [{ translateX: glintX }, { rotate: '20deg' }] },
+              styles.logoTile,
+              {
+                backgroundColor: alpha(colors.surface, 0.92),
+                borderColor: alpha(accent, 0.24),
+                shadowColor: accent,
+                opacity: markIn,
+                transform: [
+                  { translateY: markIn.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
+                  { scale: logoScale },
+                ],
+              },
             ]}
-          />
-          <View pointerEvents="none" style={[styles.frameCorner, styles.cornerTL, { borderColor: accent }]} />
-          <View pointerEvents="none" style={[styles.frameCorner, styles.cornerBR, { borderColor: accentAlt }]} />
-        </Animated.View>
+          >
+            <Image
+              source={require('../assets/logo.png')}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
+          </Animated.View>
+        </View>
 
-        {/* Episode tag */}
-        <Animated.View
-          style={[
-            styles.episodeTag,
-            {
-              borderColor: `${accent}66`,
-              opacity: episodeTag,
-              transform: [{ translateY: episodeTag.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
-            },
-          ]}
-        >
-          <View style={[styles.episodeDot, { backgroundColor: accent }]} />
-          <Text style={[styles.episodeText, { color: accent }]}>EP. 01 · ORIGIN</Text>
-        </Animated.View>
-
-        {/* Wordmark with chromatic echo */}
-        <View style={styles.wordmarkWrap}>
-          <View pointerEvents="none" style={styles.echoRow}>
-            {WORDMARK.map((letter, i) => (
-              <Animated.Text
-                key={`echo-a-${i}`}
-                style={[
-                  styles.brandLetter,
-                  styles.echoLetter,
-                  {
-                    color: accentAlt,
-                    opacity: letterAnims[i].interpolate({ inputRange: [0, 1], outputRange: [0, 0.55] }),
-                    transform: [
-                      { translateX: -2.5 },
-                      { translateY: letterAnims[i].interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) },
-                    ],
-                  },
-                ]}
-              >
-                {letter}
-              </Animated.Text>
-            ))}
-          </View>
-
-          <View style={styles.wordmark}>
-            {WORDMARK.map((letter, i) => (
-              <Animated.Text
-                key={`${letter}-${i}`}
-                style={[
-                  styles.brandLetter,
-                  {
-                    color: '#ffffff',
-                    textShadowColor: accent,
-                    opacity: letterAnims[i],
-                    transform: [
-                      {
-                        translateY: letterAnims[i].interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [22, 0],
-                        }),
-                      },
-                      {
-                        scale: letterAnims[i].interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [1.35, 1],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                {letter}
-              </Animated.Text>
-            ))}
-          </View>
+        <View style={styles.wordmark}>
+          {WORDMARK.map((letter, i) => (
+            <Animated.Text
+              key={`${letter}-${i}`}
+              style={[
+                styles.brandLetter,
+                {
+                  color: colors.text,
+                  opacity: letterAnims[i],
+                  transform: [
+                    {
+                      translateY: letterAnims[i].interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [12, 0],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            >
+              {letter}
+            </Animated.Text>
+          ))}
         </View>
 
         <Animated.Text
           style={[
-            styles.brandSubtitle,
+            styles.tagline,
             {
-              color: accent,
-              opacity: subtitleOpacity,
-              transform: [{ translateY: subtitleShift }],
+              color: colors.textMuted,
+              opacity: taglineIn,
+              transform: [{ translateY: taglineLift }],
             },
           ]}
         >
-          YOUR ANIME UNIVERSE
+          Discover anime, track every episode, and talk with fans — all in one place.
         </Animated.Text>
 
-        <Animated.View style={[styles.chips, { opacity: chipsOpacity }]}>
-          {['TV Guide', 'Dubs', 'Reels', 'Arena'].map((chip) => (
-            <View key={chip} style={[styles.chip, { borderColor: `${accent}55` }]}>
-              <Text style={[styles.chipText, { color: colors.textMuted }]}>{chip}</Text>
-            </View>
+        <View style={styles.capList}>
+          {CAPABILITIES.map((cap, i) => (
+            <Animated.View
+              key={cap.key}
+              style={[
+                styles.capRow,
+                {
+                  backgroundColor: alpha(colors.surface, 0.72),
+                  borderColor: alpha(colors.border, 0.85),
+                  opacity: capAnims[i],
+                  transform: [
+                    {
+                      translateX: capAnims[i].interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [18, 0],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.capIcon,
+                  {
+                    backgroundColor: alpha(cap.tint, 0.14),
+                    borderColor: alpha(cap.tint, 0.26),
+                  },
+                ]}
+              >
+                <Text style={styles.capEmoji}>{cap.emoji}</Text>
+              </View>
+              <View style={styles.capCopy}>
+                <Text style={[styles.capTitle, { color: colors.text }]}>{cap.title}</Text>
+                <Text style={[styles.capSub, { color: colors.textMuted }]} numberOfLines={1}>
+                  {cap.sub}
+                </Text>
+              </View>
+              <Text style={[styles.capArrow, { color: cap.tint }]}>›</Text>
+            </Animated.View>
           ))}
-        </Animated.View>
-      </View>
-
-      {/* Loader */}
-      <View style={styles.loadingWrap}>
-        <View style={[styles.loadingTrack, { backgroundColor: `${accent}22` }]}>
-          <Animated.View style={[styles.loadingFill, { width: barWidth, backgroundColor: accent }]} />
         </View>
-        <Animated.Text style={[styles.loadingText, { color: colors.textDim, opacity: subtitleOpacity }]}>
-          Summoning your universe…
-        </Animated.Text>
       </View>
 
-      <Animated.Text style={[styles.versionTag, { color: colors.textDim, opacity: subtitleOpacity }]}>
-        ZyniVerse • v{APP_VERSION}
-      </Animated.Text>
+      <View style={styles.loadingWrap}>
+        <View style={[styles.loadingTrack, { backgroundColor: alpha(accent, 0.12) }]}>
+          <Animated.View
+            style={[styles.loadingFill, { width: barWidth, backgroundColor: accent }]}
+          />
+        </View>
+        <Text style={[styles.loadingText, { color: colors.textDim }]}>
+          Preparing your space…
+        </Text>
+      </View>
+
+      <Text
+        style={[
+          styles.versionTag,
+          { color: colors.textDim, marginBottom: insets.bottom + 18 },
+        ]}
+      >
+        ZyniVerse  •  v{APP_VERSION}
+      </Text>
     </Animated.View>
   );
 }
@@ -568,175 +350,156 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  ambient: {
-    position: 'absolute',
-    width: width * 0.9,
-    height: width * 0.9,
-    borderRadius: width * 0.45,
-    opacity: 0.16,
-  },
-  speedLayer: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  flash: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#ffffff',
-  },
-  halftone: {
-    position: 'absolute',
-    right: 18,
-    bottom: 120,
-    width: 90,
-    height: 80,
-  },
   content: {
-    alignItems: 'center',
+    flex: 1,
     justifyContent: 'center',
-  },
-  halo: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: -50,
-    left: -50,
-  },
-  impactRing: {
-    position: 'absolute',
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-    borderWidth: 2,
-  },
-  logoFrame: {
-    width: 108,
-    height: 108,
-    borderRadius: 28,
-    backgroundColor: '#0c0e18',
-    borderWidth: 2,
     alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    elevation: 26,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.65,
-    shadowRadius: 26,
+    paddingHorizontal: 26,
+    width: '100%',
+    maxWidth: 420,
   },
-  logoImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 20,
-  },
-  glint: {
-    position: 'absolute',
-    top: -50,
-    width: 22,
-    height: 220,
-    opacity: 0.28,
-  },
-  frameCorner: {
-    position: 'absolute',
-    width: 16,
-    height: 16,
-  },
-  cornerTL: {
-    top: 6,
-    left: 6,
-    borderTopWidth: 2,
-    borderLeftWidth: 2,
-  },
-  cornerBR: {
-    bottom: 6,
-    right: 6,
-    borderBottomWidth: 2,
-    borderRightWidth: 2,
-  },
-  episodeTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  eyebrowPill: {
     borderWidth: 1,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginTop: 22,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    marginBottom: 18,
   },
-  episodeDot: { width: 4, height: 4, borderRadius: 2 },
-  episodeText: { fontSize: 9, fontWeight: '900', letterSpacing: 1.6 },
-  wordmarkWrap: {
-    marginTop: 12,
+  eyebrow: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  logoWrap: {
+    width: 170,
+    height: 170,
     alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 14,
   },
-  echoRow: {
+  logoGlow: {
     position: 'absolute',
-    flexDirection: 'row',
-    top: 2,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+  },
+  logoRing: {
+    position: 'absolute',
+    width: 156,
+    height: 156,
+    borderRadius: 78,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+  },
+  ringDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginTop: -4,
+  },
+  logoTile: {
+    width: 92,
+    height: 92,
+    borderRadius: 28,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.22,
+    shadowRadius: 26,
+    elevation: 12,
+  },
+  logoImage: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
   },
   wordmark: {
     flexDirection: 'row',
+    marginTop: 22,
   },
   brandLetter: {
     fontSize: 40,
     fontWeight: '900',
-    letterSpacing: 0.6,
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 14,
+    letterSpacing: -0.6,
   },
-  echoLetter: {
-    fontSize: 40,
-    fontWeight: '900',
-    letterSpacing: 0.6,
+  tagline: {
+    fontSize: 14,
+    fontWeight: '500',
+    lineHeight: 21,
+    marginTop: 12,
+    textAlign: 'center',
+    maxWidth: 320,
   },
-  brandSubtitle: {
-    fontSize: 10,
-    fontWeight: '800',
-    marginTop: 10,
-    letterSpacing: 3.2,
+  capList: {
+    width: '100%',
+    marginTop: 24,
+    gap: 10,
   },
-  chips: {
+  capRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 18,
-    paddingHorizontal: 30,
-  },
-  chip: {
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 16,
     borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
   },
-  chipText: {
-    fontSize: 9.5,
+  capIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  capEmoji: {
+    fontSize: 17,
+  },
+  capCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  capTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  capSub: {
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  capArrow: {
+    fontSize: 20,
     fontWeight: '700',
-    letterSpacing: 0.4,
+    marginRight: 2,
   },
   loadingWrap: {
-    position: 'absolute',
-    bottom: 78,
-    width: '58%',
+    width: width * 0.56,
+    maxWidth: 260,
     alignItems: 'center',
+    marginTop: 10,
   },
   loadingTrack: {
     width: '100%',
-    height: 3,
-    borderRadius: 2,
+    height: 4,
+    borderRadius: 999,
     overflow: 'hidden',
   },
   loadingFill: {
-    height: 3,
-    borderRadius: 2,
+    height: 4,
+    borderRadius: 999,
   },
   loadingText: {
-    fontSize: 10,
-    letterSpacing: 1,
-    marginTop: 10,
+    fontSize: 12,
+    marginTop: 12,
+    fontWeight: '500',
   },
   versionTag: {
-    position: 'absolute',
-    bottom: 40,
-    fontSize: 10,
-    letterSpacing: 1.2,
+    marginTop: 14,
+    fontSize: 12,
+    letterSpacing: 0.4,
+    textAlign: 'center',
   },
 });

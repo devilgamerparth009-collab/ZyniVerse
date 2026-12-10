@@ -17,6 +17,8 @@ import PressableScale from '../components/PressableScale';
 import FadeInView from '../components/FadeInView';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorView from '../components/ErrorView';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { spacing, fontSize, borderRadius } from '../theme';
 import { timeAgo } from '../utils/helpers';
 
@@ -28,7 +30,8 @@ import { timeAgo } from '../utils/helpers';
 export default function EpisodePulseScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
+  const { colors, isLaunch } = useTheme();
+  const tint = isLaunch ? '#22d3ee' : colors.primary;
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -71,6 +74,7 @@ export default function EpisodePulseScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader
         title="Episode Pulse"
         subtitle="Which episodes fans are reacting to"
@@ -86,52 +90,53 @@ export default function EpisodePulseScreen() {
         }
       >
         {rows.length === 0 ? (
-          <View style={styles.empty}>
-            <Text style={styles.emptyEmoji}>🌱</Text>
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              No reactions yet
-            </Text>
-            <Text style={[styles.emptyBody, { color: colors.textMuted }]}>
-              Episode reactions appear here once the community starts reacting.
-            </Text>
-          </View>
+          <NeonSurface tint={tint} style={styles.emptyPanel}>
+            <View style={styles.empty}>
+              <Text style={styles.emptyEmoji}>🌱</Text>
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                No reactions yet
+              </Text>
+              <Text style={[styles.emptyBody, { color: colors.textMuted }]}>
+                Episode reactions appear here once the community starts reacting.
+              </Text>
+            </View>
+          </NeonSurface>
         ) : (
           <>
-            <Text style={[styles.caption, { color: colors.textMuted }]}>
-              {since ? `Counting reactions since ${timeAgo(since)}` : 'Last 7 days'}
-            </Text>
+            <FadeInView delay={0}>
+              <NeonSurface tint={tint} active style={styles.statusPanel}>
+                <Text style={[styles.caption, { color: colors.textMuted }]}>
+                  {since ? `Counting reactions since ${timeAgo(since)}` : 'Last 7 days'}
+                </Text>
+              </NeonSurface>
+            </FadeInView>
             {rows.map((row, index) => {
               const meta = titles[String(row.mediaId)];
               const title = meta?.title || `Anime #${row.mediaId}`;
               return (
                 <FadeInView key={`${row.mediaId}-${row.episode}`} delay={Math.min(index * 35, 350)} offset={8}>
-                  <PressableScale
-                    scaleTo={0.985}
-                    onPress={() => openTitle(row)}
-                    style={[
-                      styles.card,
-                      { backgroundColor: colors.surface, borderColor: colors.border },
-                    ]}
-                  >
-                    <Text style={[styles.rank, { color: colors.primary }]}>
-                      #{index + 1}
-                    </Text>
-                    <SafeImage
-                      uri={meta?.coverImage}
-                      fallbackLabel={title}
-                      style={styles.poster}
-                    />
-                    <View style={styles.cardBody}>
-                      <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
-                        {title}
+                  <PressableScale scaleTo={0.985} onPress={() => openTitle(row)}>
+                    <NeonSurface tint={tint} style={styles.card}>
+                      <Text style={[styles.rank, { color: colors.primary }]}>
+                        #{index + 1}
                       </Text>
-                      <Text style={[styles.episode, { color: colors.primary }]}>
-                        Episode {row.episode}
-                      </Text>
-                      <Text style={[styles.reactions, { color: colors.textMuted }]}>
-                        🔥 {row.reactionCount} community reactions
-                      </Text>
-                    </View>
+                      <SafeImage
+                        uri={meta?.coverImage}
+                        fallbackLabel={title}
+                        style={styles.poster}
+                      />
+                      <View style={styles.cardBody}>
+                        <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
+                          {title}
+                        </Text>
+                        <Text style={[styles.episode, { color: colors.primary }]}>
+                          Episode {row.episode}
+                        </Text>
+                        <Text style={[styles.reactions, { color: colors.textMuted }]}>
+                          🔥 {row.reactionCount} community reactions
+                        </Text>
+                      </View>
+                    </NeonSurface>
                   </PressableScale>
                 </FadeInView>
               );
@@ -149,17 +154,21 @@ export default function EpisodePulseScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: spacing.md },
+  statusPanel: {
+    padding: spacing.sm,
+    marginBottom: spacing.md,
+  },
   caption: {
     fontSize: fontSize.sm,
-    marginBottom: spacing.sm,
   },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     padding: spacing.sm,
     marginBottom: spacing.sm,
+  },
+  emptyPanel: {
+    padding: spacing.md,
   },
   rank: {
     fontSize: fontSize.sm,

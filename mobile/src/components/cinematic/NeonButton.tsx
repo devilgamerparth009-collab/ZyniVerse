@@ -1,7 +1,7 @@
-import React from 'react';
+﻿import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import PressableScale from '../PressableScale';
-import { alpha, lift, neon, radius } from '../../theme/cinematic';
+import { alpha, neon, radius } from '../../theme/cinematic';
 
 interface Props {
   label: string;
@@ -12,11 +12,11 @@ interface Props {
   accessibilityLabel?: string;
 }
 
-/** Gradient-feeling pill CTA built from layered translucent light. */
+/** Premium pill CTA. */
 export default function NeonButton({
   label,
   onPress,
-  tint = neon.cyan,
+  tint = neon.violet,
   variant = 'solid',
   compact = false,
   accessibilityLabel,
@@ -30,14 +30,12 @@ export default function NeonButton({
         styles.wrap,
         compact && styles.compact,
         solid
-          ? { backgroundColor: alpha(tint, 0.2), borderColor: alpha(tint, 0.55) }
-          : { backgroundColor: alpha('#ffffff', 0.05), borderColor: alpha('#ffffff', 0.2) },
-        solid && lift(tint, 0.28, 8),
+          ? { backgroundColor: tint, borderColor: alpha(tint, 0.7) }
+          : { backgroundColor: alpha(tint, 0.08), borderColor: alpha(tint, 0.2) },
       ]}
     >
-      <View pointerEvents="none" style={[styles.sheen, { backgroundColor: alpha(tint, solid ? 0.4 : 0.14) }]} />
-      <Text style={[styles.label, { color: solid ? '#ffffff' : tint }]}>{label}</Text>
-      <Text style={[styles.arrow, { color: solid ? '#ffffff' : tint }]}>→</Text>
+      <Text style={[styles.label, { color: solid ? '#FFFFFF' : tint }]}>{label}</Text>
+      <Text style={[styles.arrow, { color: solid ? '#FFFFFF' : tint }]}>{'›'}</Text>
     </PressableScale>
   );
 }
@@ -48,19 +46,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderRadius: 999,
+    borderRadius: radius.chip,
     paddingHorizontal: 18,
-    paddingVertical: 10,
-    overflow: 'hidden',
+    paddingVertical: 11,
   },
-  compact: { paddingHorizontal: 13, paddingVertical: 7 },
-  sheen: {
-    position: 'absolute',
-    top: 0,
-    left: '18%',
-    right: '18%',
-    height: 1,
-  },
-  label: { fontSize: 12.5, fontWeight: '800', letterSpacing: 0.2 },
-  arrow: { fontSize: 13, fontWeight: '900' },
+  compact: { paddingHorizontal: 13, paddingVertical: 8 },
+  label: { fontSize: 13, fontWeight: '700', letterSpacing: 0.1 },
+  arrow: { fontSize: 16, fontWeight: '700', marginTop: -1 },
 });

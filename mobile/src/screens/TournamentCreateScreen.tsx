@@ -5,6 +5,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -12,7 +13,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing, fontSize, borderRadius, themed } from '../theme';
-import { alpha } from '../theme/cinematic';
+import { alpha, auraTint, ink, panel } from '../theme/cinematic';
 import { useTheme } from '../hooks/useTheme';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
 import {
@@ -61,6 +62,41 @@ const CREATE_TAGS = [
   { icon: '🏆', label: 'Champion', color: ARENA_GREEN },
 ];
 
+function InkMarks({ tint, hero = false, foil = false }: { tint: string; hero?: boolean; foil?: boolean }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      <View
+        style={[
+          styles.inkSpine,
+          {
+            backgroundColor: alpha(tint, hero ? 1 : 0.72),
+            width: hero ? panel.spine + 1 : panel.spine,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.inkSlash,
+          hero && styles.heroSlash,
+          {
+            backgroundColor: alpha(ink.line, hero ? 0.72 : 0.38),
+            width: hero ? 58 : 30,
+            transform: [{ rotate: `${panel.slash}deg` }],
+          },
+        ]}
+      />
+      {foil ? (
+        <View
+          style={[
+            styles.foilSlash,
+            { backgroundColor: alpha(tint, 0.85), transform: [{ rotate: `${panel.slash}deg` }] },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 function Chip({
   label,
   active,
@@ -85,6 +121,7 @@ function Chip({
         },
       ]}
     >
+      {active ? <InkMarks tint={tint} /> : null}
       <Text style={[styles.chipText, { color: active ? tint : colors.textMuted }]}>{label}</Text>
     </PressableScale>
   );
@@ -106,6 +143,7 @@ function ArenaSection({
   return (
     <FadeInView style={styles.sectionWrap} offset={12} duration={420}>
       <ArenaNeonFrame accent={tint} secondary={ARENA_VIOLET} corners={false} style={styles.sectionFrame}>
+        <InkMarks tint={tint} foil={step === '01'} />
         <View style={styles.sectionHeader}>
           <View style={[styles.stepBadge, { backgroundColor: alpha(tint, 0.18), borderColor: alpha(tint, 0.5) }]}>
             <Text style={[styles.stepText, { color: tint }]}>{step}</Text>
@@ -240,6 +278,7 @@ export default function TournamentCreateScreen() {
           },
         ]}
       >
+        <InkMarks tint={chosen ? ARENA_GREEN : primaryAccent} foil={chosen} />
         <SafeImage
           uri={item.image}
           style={styles.resultAvatar}
@@ -273,7 +312,7 @@ export default function TournamentCreateScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      <AmbientGlow tint={primaryAccent} tintAlt={ARENA_MAGENTA} intensity={0.75} />
+      <AmbientGlow tint={primaryAccent} tintAlt={auraTint(1)} intensity={0.75} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -284,8 +323,9 @@ export default function TournamentCreateScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <FadeInView style={styles.heroWrap} offset={10}>
+          <FadeInView style={styles.heroWrap} offset={10} from="right">
             <ArenaNeonFrame accent={ARENA_MAGENTA} secondary={ARENA_CYAN} style={styles.heroFrame}>
+              <InkMarks tint={ARENA_MAGENTA} hero foil />
               <View style={styles.heroContent}>
                 <ArenaConsoleLabel label="🏆 CREATE ARENA" accent={ARENA_CYAN} />
                 <Text style={[styles.heroTitle, { color: colors.text }]}>Build Your Bracket</Text>
@@ -357,6 +397,7 @@ export default function TournamentCreateScreen() {
                       },
                     ]}
                   >
+                    <InkMarks tint={item.tint} foil={active} />
                     <Text style={styles.modeIcon}>{item.icon}</Text>
                     <Text style={[styles.modeTitle, { color: active ? item.tint : colors.text }]}>
                       {item.title}
@@ -480,6 +521,7 @@ export default function TournamentCreateScreen() {
             ) : null}
             {full && query.trim().length > 0 ? (
               <View style={[styles.fullBanner, { borderColor: alpha(ARENA_GREEN, 0.4), backgroundColor: alpha(ARENA_GREEN, 0.1) }]}>
+                <InkMarks tint={ARENA_GREEN} foil />
                 <Text style={[styles.fullBannerText, { color: ARENA_GREEN }]}>
                   🎉 Bracket full — remove a fighter to add another.
                 </Text>
@@ -511,20 +553,22 @@ export default function TournamentCreateScreen() {
               ]}
             >
               {submitting ? (
-                <ActivityIndicator color="#0a0a0f" />
+                <ActivityIndicator color="#FFFFFF" />
               ) : (
-                <Text
-                  style={[
-                    styles.submitText,
-                    { color: canSubmit ? '#0a0a0f' : colors.textDim },
-                  ]}
-                >
-                  {canSubmit
-                    ? mode === 'qualifying'
-                      ? `Create ${size} → ${bracketSize} Qualifier`
-                      : `Create ${size}-Fighter Tournament`
-                    : 'Select fighters to continue'}
-                </Text>
+                <View style={styles.stampSkew}>
+                  <Text
+                    style={[
+                      styles.submitText,
+                      { color: canSubmit ? '#0a0a0f' : colors.textDim },
+                    ]}
+                  >
+                    {canSubmit
+                      ? mode === 'qualifying'
+                        ? `Create ${size} → ${bracketSize} Qualifier`
+                        : `Create ${size}-Fighter Tournament`
+                      : 'Select fighters to continue'}
+                  </Text>
+                </View>
               )}
             </PressableScale>
           </FadeInView>
@@ -539,6 +583,35 @@ const styles = themed(() => ({
   flex: { flex: 1 },
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  inkSpine: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  inkSlash: {
+    position: 'absolute',
+    top: 9,
+    right: 12,
+    height: 2,
+    borderRadius: 1,
+  },
+  heroSlash: {
+    top: 14,
+    right: 22,
+    height: 3,
+  },
+  foilSlash: {
+    position: 'absolute',
+    top: 20,
+    right: 6,
+    width: 46,
+    height: 1,
+    opacity: 0.8,
+  },
+  stampSkew: {
+    transform: [{ skewX: '-8deg' }],
+  },
   heroWrap: { marginBottom: spacing.md },
   heroFrame: { borderRadius: borderRadius.xl },
   heroContent: {
@@ -578,11 +651,18 @@ const styles = themed(() => ({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    transform: [{ skewX: '-8deg' }],
   },
-  stepText: { fontSize: 11, fontWeight: '900' },
+  stepText: {
+    fontSize: 12,
+    fontWeight: '900',
+    textShadowColor: alpha(ARENA_MAGENTA, 0.6),
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 6,
+  },
   sectionHeaderCopy: { flex: 1 },
   sectionTitle: { fontSize: fontSize.md, fontWeight: '900' },
-  sectionHint: { fontSize: 10, marginTop: 2 },
+  sectionHint: { fontSize: 12, marginTop: 2 },
   sectionBody: { paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.md },
   label: {
     fontSize: 10,
@@ -590,7 +670,7 @@ const styles = themed(() => ({
     letterSpacing: 1.2,
     marginBottom: spacing.sm,
   },
-  hint: { fontSize: 11, lineHeight: 16, marginBottom: spacing.sm },
+  hint: { fontSize: 12, lineHeight: 16, marginBottom: spacing.sm },
   input: {
     borderWidth: 1,
     borderRadius: borderRadius.md,
@@ -602,6 +682,7 @@ const styles = themed(() => ({
   multiline: { minHeight: 78, textAlignVertical: 'top' },
   modeGrid: { flexDirection: 'row', gap: spacing.sm },
   modeCard: {
+    position: 'relative',
     flex: 1,
     minHeight: 104,
     padding: spacing.sm,
@@ -610,9 +691,10 @@ const styles = themed(() => ({
   },
   modeIcon: { fontSize: 22 },
   modeTitle: { marginTop: 6, fontSize: fontSize.xs, fontWeight: '900' },
-  modeSub: { marginTop: 3, fontSize: 9, lineHeight: 13 },
+  modeSub: { marginTop: 3, fontSize: 11, lineHeight: 13 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: {
+    position: 'relative',
     minWidth: 42,
     paddingHorizontal: spacing.sm,
     paddingVertical: 7,
@@ -628,7 +710,7 @@ const styles = themed(() => ({
     marginBottom: spacing.sm,
   },
   progressLabel: { fontSize: fontSize.sm, fontWeight: '900' },
-  progressHint: { fontSize: 9, fontWeight: '900', letterSpacing: 0.6 },
+  progressHint: { fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
   rosterGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md, marginBottom: spacing.md },
   rosterChip: {
     maxWidth: '48%',
@@ -641,12 +723,13 @@ const styles = themed(() => ({
     borderWidth: 1,
   },
   rosterAvatar: { width: 26, height: 30, borderRadius: 6 },
-  rosterName: { maxWidth: 88, fontSize: 10, fontWeight: '800' },
+  rosterName: { maxWidth: 88, fontSize: 12, fontWeight: '800' },
   rosterRemove: { fontSize: 15, fontWeight: '900' },
   inlineLoader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
   inlineLoaderText: { fontSize: fontSize.xs },
   resultsWrap: { gap: spacing.sm, marginTop: spacing.sm },
   resultRow: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -657,7 +740,7 @@ const styles = themed(() => ({
   resultAvatar: { width: 42, height: 54, borderRadius: borderRadius.sm },
   resultCopy: { flex: 1 },
   resultName: { fontSize: fontSize.sm, fontWeight: '900' },
-  resultMeta: { marginTop: 2, fontSize: 10 },
+  resultMeta: { marginTop: 2, fontSize: 12 },
   resultAction: {
     width: 30,
     height: 30,
@@ -668,6 +751,7 @@ const styles = themed(() => ({
   },
   resultActionText: { fontSize: 16, fontWeight: '900' },
   fullBanner: {
+    position: 'relative',
     marginTop: spacing.sm,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.sm,

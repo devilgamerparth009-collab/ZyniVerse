@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   RefreshControl,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -28,9 +30,40 @@ import type { RootStackParamList } from '../navigation/types';
 import { api } from '../services/api';
 import { ChannelPostView, ChannelSummary } from '../types/social';
 import { spacing, fontSize, borderRadius } from '../theme';
+import { alpha, auraTint, ink, neon, panel } from '../theme/cinematic';
 import { formatCount, timeAgo } from '../utils/helpers';
 import { openSafeWebUrl } from '../utils/safeLinks';
 import { SocialAvatar, UserName } from '../components/social/SocialBits';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
+
+function InkMarks({ tint, hero = false }: { tint: string; hero?: boolean }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      <View
+        style={[
+          styles.inkSpine,
+          {
+            backgroundColor: alpha(tint, hero ? 1 : 0.72),
+            width: hero ? panel.spine + 1 : panel.spine,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.inkSlash,
+          hero && styles.heroSlash,
+          {
+            backgroundColor: alpha(ink.line, hero ? 0.72 : 0.38),
+            width: hero ? 58 : 30,
+            transform: [{ rotate: `${panel.slash}deg` }],
+          },
+        ]}
+      />
+    </View>
+  );
+}
 
 type DetailRoute = RouteProp<RootStackParamList, 'ChannelDetail'>;
 const REACTIONS = ['👍', '❤️', '🔥', '😂'];
@@ -98,6 +131,18 @@ export default function ChannelDetailScreen() {
     } finally {
       setLoadingMore(false);
     }
+  };
+
+  const inviteChannel = async () => {
+    if(!channel) return;
+    const url = `https://zyniverse.in/channels/${channel.slug}`;
+    try { await Share.share({ message: `Join ${channel.name} on ZyniVerse: ${url}` }); } catch {}
+  };
+  const insertMention = () => setContent((v) => (v ? v + ' @' : '@'));
+  const useDailyTemplate = () => {
+    const today = new Date().toLocaleDateString('en-IN', { day:'numeric', month:'short' });
+    setContent((v)=> v || `📣 Daily anime update (${today})\n\n• What's new today:\n• Recommendation:\n• Question for fans: `);
+    setPinned(true);
   };
 
   const toggleSubscribe = async () => {
@@ -222,7 +267,7 @@ export default function ChannelDetailScreen() {
     ]);
   };
 
-  const renderPost = ({ item }: { item: ChannelPostView }) => {
+  const renderPost = ({ item, index }: { item: ChannelPostView; index: number }) => {
     const canDelete = item.canManage || (!!meId && item.author.id === meId);
     const officialPost = !!(
       channel?.isOfficial ||
@@ -232,9 +277,16 @@ export default function ChannelDetailScreen() {
     );
     const postName = officialPost ? channel?.name || 'ZyniVerse' : item.author?.username || 'unknown';
     const postAvatar = officialPost ? '/logo.png' : item.author?.avatar;
+    const tint = officialPost ? neon.amber : neon.violet;
     return (
-      <View style={[styles.post, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <View style={styles.postHead}>
+      <FadeInView delay={index * 28} from={index % 2 ? 'right' : 'left'}>
+        <NeonSurface
+          tint={tint}
+          active={!!item.pinned}
+          style={[styles.post, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <InkMarks tint={tint} />
+          <View style={styles.postHead}>
           <TouchableOpacity
             style={styles.postAuthor}
             onPress={() => navigation.navigate('UserProfile', { username: item.author.username })}
@@ -310,7 +362,8 @@ export default function ChannelDetailScreen() {
             </TouchableOpacity>
           )}
         </View>
-      </View>
+        </NeonSurface>
+      </FadeInView>
     );
   };
 
@@ -322,6 +375,7 @@ export default function ChannelDetailScreen() {
       channel.slug === 'zyniverse' ||
       channel.name === 'ZyniVerse'
     );
+    const tint = official ? neon.amber : neon.violet;
     return (
       <View>
         {!!channel.coverUrl && (
@@ -331,8 +385,14 @@ export default function ChannelDetailScreen() {
             style={[styles.cover, { borderColor: colors.border }]}
           />
         )}
-        <View style={[styles.channelCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.channelHead}>
+        <FadeInView delay={20} duration={480} from="right">
+          <NeonSurface
+            tint={tint}
+            active={!!channel.isSubscribed}
+            style={[styles.channelCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <InkMarks tint={tint} hero />
+            <View style={styles.channelHead}>
             <View style={[styles.channelIcon, { borderColor: colors.border }]}>
               <SocialAvatar
                 name={channel.name}
@@ -380,11 +440,20 @@ export default function ChannelDetailScreen() {
               </Text>
             </TouchableOpacity>
           </View>
-        </View>
+          </NeonSurface>
+        </FadeInView>
 
         {isOwner && (
-          <View style={[styles.composer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>New post</Text>
+          <NeonSurface
+            tint={tint}
+            active={pinned}
+            style={[styles.composer, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <InkMarks tint={tint} />
+            <View style={{ flexDirection:'row', justifyContent:'space-between', alignItems:'center', gap:8 }}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>New post</Text>
+              <Text style={{ color: colors.textDim, fontSize: 11 }}>@mention · invite · updates</Text>
+            </View>
             <TextInput
               value={content}
               onChangeText={setContent}
@@ -444,7 +513,7 @@ export default function ChannelDetailScreen() {
             </TouchableOpacity>
             {!!composerError && <Text style={[styles.composerError, { color: colors.error }]}>{composerError}</Text>}
             <PillButton label={posting ? 'Publishing…' : 'Publish post'} busy={posting} onPress={() => void publish()} />
-          </View>
+          </NeonSurface>
         )}
 
         <View style={styles.sectionHead}>
@@ -475,6 +544,7 @@ export default function ChannelDetailScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={neon.violet} tintAlt={auraTint(1)} intensity={0.85} />
       <ScreenHeader
         title={channel?.name || 'Channel'}
         emoji="📣"
@@ -488,7 +558,7 @@ export default function ChannelDetailScreen() {
       ) : (
         <>
           {!!error && <Text style={[styles.inlineError, { color: colors.error }]}>{error}</Text>}
-          <FlatList
+          <FlatList {...LIST_PERF}
             data={posts}
             keyExtractor={(item) => item.id}
             renderItem={renderPost}
@@ -531,6 +601,9 @@ export default function ChannelDetailScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  inkSpine: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  inkSlash: { position: 'absolute', top: 9, right: 12, height: 2, borderRadius: 1 },
+  heroSlash: { top: 14, right: 22, height: 3 },
   inlineError: { fontSize: fontSize.xs, textAlign: 'center', paddingTop: spacing.sm },
   cover: { height: 120, borderRadius: borderRadius.md, borderWidth: 1, marginBottom: spacing.sm },
   channelCard: { borderWidth: 1, borderRadius: borderRadius.md, padding: spacing.md, marginBottom: spacing.md },
@@ -538,12 +611,14 @@ const styles = StyleSheet.create({
   channelIcon: { width: 50, height: 50, borderRadius: 12, borderWidth: 1 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   channelName: { fontSize: fontSize.md, fontWeight: '900', flexShrink: 1 },
-  channelMeta: { fontSize: 10, marginTop: 3 },
+  channelMeta: { fontSize: 12, marginTop: 3 },
   channelDescription: { fontSize: fontSize.xs, lineHeight: 18, marginTop: spacing.sm },
   badge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: borderRadius.full },
-  badgeText: { fontSize: 9, fontWeight: '900' },
+  badgeText: { fontSize: 11, fontWeight: '900' },
   channelActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md },
   owner: { fontSize: fontSize.xs },
+  smallBtn: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 999, borderWidth: 1 },
+  smallBtnText: { fontSize: 12, fontWeight: '700' },
   composer: { borderWidth: 1, borderRadius: borderRadius.md, padding: spacing.md, marginBottom: spacing.md },
   sectionTitle: { fontSize: fontSize.md, fontWeight: '800' },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
@@ -553,25 +628,25 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderRadius: borderRadius.sm, paddingHorizontal: 10, height: 38, fontSize: fontSize.xs },
   pinToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: spacing.sm },
   checkbox: { width: 18, height: 18, borderRadius: 4, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  check: { color: '#0a0a0f', fontSize: 12, fontWeight: '900' },
+  check: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
   pinText: { fontSize: fontSize.xs },
   composerError: { fontSize: fontSize.xs, marginBottom: 6 },
   post: { borderWidth: 1, borderRadius: borderRadius.md, padding: spacing.md, marginBottom: spacing.sm },
   postHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   postAuthor: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
   authorName: { fontSize: fontSize.sm, fontWeight: '800' },
-  postTime: { fontSize: 10 },
+  postTime: { fontSize: 12 },
   postText: { fontSize: fontSize.sm, lineHeight: 20, marginTop: spacing.sm },
   postImage: { width: '100%', height: 180, borderRadius: borderRadius.sm, borderWidth: 1, marginTop: spacing.sm },
   linkBox: { borderWidth: 1, borderRadius: borderRadius.sm, padding: spacing.sm, marginTop: spacing.sm },
   linkLabel: { fontSize: fontSize.xs, fontWeight: '800' },
-  linkUrl: { fontSize: 10, marginTop: 2 },
+  linkUrl: { fontSize: 12, marginTop: 2 },
   reactionRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.md, flexWrap: 'wrap' },
   reactionBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 8, paddingVertical: 4 },
   reactionEmoji: { fontSize: 14 },
-  reactionCount: { fontSize: 10, fontWeight: '700' },
+  reactionCount: { fontSize: 12, fontWeight: '700' },
   deleteBtn: { borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 10, paddingVertical: 5 },
-  deleteText: { fontSize: 10, fontWeight: '800' },
+  deleteText: { fontSize: 12, fontWeight: '800' },
   moreBtn: { borderWidth: 1, borderRadius: borderRadius.full, paddingVertical: 10, alignItems: 'center', marginTop: spacing.sm },
   moreText: { fontSize: fontSize.sm, fontWeight: '800' },
 });

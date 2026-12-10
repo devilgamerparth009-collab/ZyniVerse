@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
-import {
+import { TextInput,
   View,
   Text,
   ScrollView,
@@ -13,8 +13,11 @@ import { useTabBarMetrics } from '../hooks/useTabBarHeight';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
 import { useTheme } from '../hooks/useTheme';
+import { useGuest } from '../hooks/useGuest';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { getCurrentUser, api } from '../services/api';
+import { createGuestProfile, clearGuestProfile, updateGuestProfile, guestHandle } from '../services/guest';
 import {
   Anime,
   ProfileAchievement,
@@ -38,11 +41,12 @@ import PressableScale from '../components/PressableScale';
 import ProfileAvatar from '../components/profile/ProfileAvatar';
 import ProfileThumb from '../components/profile/ProfileThumb';
 
-type TabKey = 'lists' | 'stats' | 'achievements' | 'activity' | 'reviews' | 'more';
+type TabKey = 'lists' | 'manga' | 'stats' | 'achievements' | 'activity' | 'reviews' | 'more';
 type SessionIssue = 'none' | 'expired' | 'error';
 
 const TABS: { key: TabKey; label: string }[] = [
-  { key: 'lists', label: 'Lists' },
+  { key: 'lists', label: 'Anime' },
+  { key: 'manga', label: 'Manga' },
   { key: 'reviews', label: 'Reviews' },
   { key: 'stats', label: 'Stats' },
   { key: 'achievements', label: 'Badges' },
@@ -68,17 +72,12 @@ const EXPLORE_ITEMS: {
   route: string;
   params?: Record<string, any>;
 }[] = [
-  { key: 'recommendations', icon: '✨', label: 'Recommendations', sub: 'Picks based on your list', tint: '#a855f7', route: 'Recommendations' },
-  { key: 'taste', icon: '🧬', label: 'Taste Profile', sub: 'See what anime fits you', tint: '#22d3ee', route: 'TasteProfile' },
-  { key: 'tracker', icon: '📺', label: 'Anime Tracker', sub: 'Log what you watch, saved locally', tint: '#f43f5e', route: 'Tracker' },
-  { key: 'filler', icon: '⏭️', label: 'Filler Guides', sub: 'Browse every AniFiller guide', tint: '#a78bfa', route: 'FillerLibrary' },
-  { key: 'feed', icon: '📰', label: 'Feed', sub: 'Drop a hot take', tint: '#c084fc', route: 'Feed' },
-  { key: 'vibe', icon: '🔥', label: 'Vibe', sub: 'Your anime pulse', tint: '#f472b6', route: 'Vibe' },
-  { key: 'communities', icon: '🏛️', label: 'Communities', sub: 'Join fandom clubs on this device', tint: '#f59e0b', route: 'CommunityHub' },
-  { key: 'chats', icon: '💬', label: 'Chat', sub: 'Local DMs and group chats', tint: '#22d3ee', route: 'LocalChats' },
-  { key: 'discover', icon: '🧭', label: 'Discover people', sub: 'Find fans with similar taste', tint: '#22c55e', route: 'DiscoverPeople' },
-  { key: 'channels', icon: '📣', label: 'Broadcast channels', sub: 'Follow creator updates', tint: '#f59e0b', route: 'Channels' },
-  { key: 'stories', icon: '✨', label: 'Stories', sub: 'Watch daily moments', tint: '#f472b6', route: 'Stories' },
+  { key: 'recommendations', icon: '✨', label: 'Recommendations', sub: 'Picks for your taste', tint: '#a855f7', route: 'Recommendations' },
+  { key: 'taste', icon: '🎯', label: 'Taste Profile', sub: 'Your anime DNA', tint: '#22d3ee', route: 'TasteProfile' },
+  { key: 'tracker', icon: '📺', label: 'Tracker', sub: 'Log & sync progress', tint: '#f43f5e', route: 'Tracker' },
+  { key: 'import', icon: '📥', label: 'Import List', sub: 'AniList / MAL', tint: '#22c55e', route: 'ImportList' },
+  { key: 'discover', icon: '🔎', label: 'Discover People', sub: 'Fans like you', tint: '#38bdf8', route: 'DiscoverPeople' },
+  { key: 'settings', icon: '⚙️', label: 'Settings', sub: 'Theme & app', tint: '#f59e0b', route: 'Settings' },
 ];
 
 function isSessionError(message?: string | null): boolean {
@@ -243,16 +242,7 @@ function MoreTab({
     {
       title: 'Account',
       items: [
-        { icon: '🎨', label: 'Profile color', sub: `Current: ${user.themeColor || 'emerald'} · tap to change`, onPress: changeColor },
-        { icon: '🧩', label: 'All features', sub: 'Every feature in one place', onPress: () => navigation.navigate('AllFeatures') },
-      ],
-    },
-    {
-      title: 'Your content',
-      items: [
-        { icon: '📥', label: 'Import list', sub: 'Bring AniList or MAL history into the app', onPress: () => navigation.navigate('ImportList') },
-        { icon: '📚', label: 'Custom lists', sub: `${lists.length} list${lists.length === 1 ? '' : 's'} · create & edit on the website`, onPress: () => openWeb('/lists') },
-        { icon: '✨', label: 'Moments', sub: `${moments.length} moment${moments.length === 1 ? '' : 's'} · share anime quotes`, onPress: () => openWeb('/moments') },
+        { icon: '✨', label: 'Moments / Quotes', sub: `${moments.length} saved — post quotes & moments in Feed`, onPress: () => navigation.navigate('Feed') },
         { icon: '🕘', label: 'Watch history', sub: `${recent.length} recent entries from your list`, onPress: () => openWeb('/profile?tab=history') },
         { icon: '💾', label: 'Saved items', sub: 'Things you bookmarked on the website', onPress: () => openWeb('/saved') },
       ],
@@ -277,6 +267,8 @@ function MoreTab({
           onPress: claimDaily,
           tint: colors.warning,
         },
+        { icon: '🎡', label: 'Lucky Spin', sub: 'One weighted spin a day, paid by the shared wallet', onPress: () => navigation.navigate('Spin') },
+        { icon: '🏅', label: 'All badges', sub: 'Every achievement with progress', onPress: () => navigation.navigate('Badges') },
         { icon: '🏆', label: 'Leaderboard', sub: 'Top fans this season', onPress: () => navigation.navigate('Leaderboard') },
         { icon: '⚔️', label: 'Challenges', sub: 'Join community challenges', onPress: () => openWeb('/challenges') },
       ],
@@ -314,6 +306,58 @@ function MoreTab({
         </View>
       ))}
 
+      {(profile.savedPosts || []).length > 0 ? (
+        <View style={styles.moreSection}>
+          <Text style={styles.sectionTitle}>Saved posts</Text>
+          {(profile.savedPosts || []).slice(0, 6).map((item) => (
+            <TouchableOpacity
+              key={item.id}
+              style={styles.moreRow}
+              onPress={() =>
+                item.mediaId
+                  ? navigation.navigate('AnimeDetail', { id: item.mediaId })
+                  : openWeb('/saved')
+              }
+            >
+              <Text style={styles.moreIcon}>💾</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.moreLabel} numberOfLines={1}>
+                  {item.title || `Post by ${item.author?.username || 'a fan'}`}
+                </Text>
+                <Text style={styles.moreSub} numberOfLines={1}>
+                  {item.type} · saved {timeAgo(item.savedAt)}
+                </Text>
+              </View>
+              <Text style={styles.moreChevron}>›</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : null}
+
+      {(profile.likedReels || []).length > 0 ? (
+        <View style={styles.moreSection}>
+          <Text style={styles.sectionTitle}>Liked reels</Text>
+          {(profile.likedReels || []).slice(0, 6).map((item) => (
+            <TouchableOpacity
+              key={item.id}
+              style={styles.moreRow}
+              onPress={() => navigation.navigate('Reels')}
+            >
+              <Text style={styles.moreIcon}>🎬</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.moreLabel} numberOfLines={1}>
+                  {item.animeTitle || item.caption || 'Liked reel'}
+                </Text>
+                <Text style={styles.moreSub} numberOfLines={1}>
+                  {formatCount(item.views)} views · liked {timeAgo(item.likedAt)}
+                </Text>
+              </View>
+              <Text style={styles.moreChevron}>›</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : null}
+
       {recent.length > 0 ? (
         <View style={styles.moreSection}>
           <Text style={styles.sectionTitle}>Recently updated</Text>
@@ -344,6 +388,9 @@ export default function ProfileScreen() {
   const { tabBarHeight } = useTabBarMetrics();
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
+  const { guest, refresh: refreshGuest } = useGuest();
+  const [editingGuest, setEditingGuest] = useState(false);
+  const [guestDraft, setGuestDraft] = useState('');
 
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [mediaMap, setMediaMap] = useState<Map<number, Anime>>(new Map());
@@ -512,6 +559,102 @@ export default function ProfileScreen() {
   if (loading) return <LoadingSpinner fullScreen />;
 
   if (!loggedIn || !profile) {
+    if (guest) {
+      return (
+        <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+          <AmbientGlow tint={guest.tint || colors.primary} tintAlt={colors.primary} intensity={0.8} />
+          <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: tabBarHeight + 20 }}>
+            <FadeInView delay={0} duration={420}>
+              <NeonSurface tint={guest.tint || colors.primary} active style={styles.guestCard}>
+                <View style={styles.guestHeroRow}>
+                  <View style={[styles.guestAvatar, { backgroundColor: `${guest.tint || colors.primary}22`, borderColor: `${guest.tint || colors.primary}55` }]}>
+                    <Text style={styles.guestEmoji}>{guest.emoji}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={[styles.guestBadge, { backgroundColor: `${guest.tint || colors.primary}18` }]}>
+                      <Text style={[styles.guestBadgeText, { color: guest.tint || colors.primary }]}>GUEST MODE</Text>
+                    </View>
+                    {editingGuest ? (
+                      <View style={{ gap: 8, marginTop: 4 }}>
+                        <TextInput
+                          value={guestDraft}
+                          onChangeText={setGuestDraft}
+                          placeholder="Your name"
+                          placeholderTextColor={colors.textDim}
+                          maxLength={24}
+                          style={{ color: colors.text, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14 }}
+                        />
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <TouchableOpacity
+                            style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.primary }}
+                            onPress={async () => { await updateGuestProfile({ username: guestDraft }); setEditingGuest(false); await refreshGuest(); }}
+                          >
+                            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Save</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.border }} onPress={() => setEditingGuest(false)}>
+                            <Text style={{ color: colors.textMuted, fontWeight: '700', fontSize: 12 }}>Cancel</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : (
+                      <>
+                        <Text style={[styles.guestName, { color: colors.text }]}>{guest.username}</Text>
+                        <Text style={[styles.guestHandle, { color: colors.textMuted }]}>{guestHandle(guest)} · {guest.code}</Text>
+                        <TouchableOpacity onPress={() => { setGuestDraft(guest.username); setEditingGuest(true); }} style={{ marginTop: 8, alignSelf: 'flex-start' }}>
+                          <Text style={{ color: guest.tint || colors.primary, fontWeight: '800', fontSize: 12 }}>Edit name</Text>
+                        </TouchableOpacity>
+                      </>
+                    )}
+                  </View>
+                </View>
+                <Text style={[styles.guestBio, { color: colors.textMuted }]}>
+                  You're exploring ZyniVerse on this device. You can discover anime, check schedules, play games and read guides right now. Sign in anytime to sync your list, ratings and fandom activity.
+                </Text>
+                <View style={styles.guestActions}>
+                  <TouchableOpacity
+                    style={[styles.guestPrimary, { backgroundColor: colors.primary }]}
+                    onPress={() => navigation.navigate('Login')}
+                  >
+                    <Text style={styles.guestPrimaryText}>Sign In to Sync</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.guestSecondary, { borderColor: colors.border }]}
+                    onPress={() => {
+                      Alert.alert('Remove guest ID?', 'This only removes the local guest name from this device.', [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Remove', style: 'destructive', onPress: async () => { await clearGuestProfile(); await refreshGuest(); } },
+                      ]);
+                    }}
+                  >
+                    <Text style={[styles.guestSecondaryText, { color: colors.textMuted }]}>Remove Guest ID</Text>
+                  </TouchableOpacity>
+                </View>
+              </NeonSurface>
+            </FadeInView>
+
+            <FadeInView delay={80} duration={420}>
+              <Text style={[styles.guestSectionTitle, { color: colors.text }]}>What you can do right now</Text>
+              <View style={styles.guestGrid}>
+                {[
+                  { icon: '🔎', title: 'Discover anime', sub: 'Trending, seasonal, top picks', route: 'Search' },
+                  { icon: '🗓️', title: 'See schedules', sub: 'Airing times & dub updates', route: 'Schedule' },
+                  { icon: '🎮', title: 'Play & explore', sub: 'Games, polls, news, quizzes', route: 'FunZone' },
+                  { icon: '🧰', title: 'All features', sub: 'Every tool in one place', route: 'AllFeatures' },
+                ].map((item) => (
+                  <PressableScale key={item.title} style={styles.guestTile} onPress={() => navigation.navigate(item.route)}>
+                    <NeonSurface tint={colors.primary} style={styles.guestTileInner}>
+                      <Text style={styles.guestTileIcon}>{item.icon}</Text>
+                      <Text style={[styles.guestTileTitle, { color: colors.text }]}>{item.title}</Text>
+                      <Text style={[styles.guestTileSub, { color: colors.textMuted }]}>{item.sub}</Text>
+                    </NeonSurface>
+                  </PressableScale>
+                ))}
+              </View>
+            </FadeInView>
+          </ScrollView>
+        </View>
+      );
+    }
     if (sessionIssue === 'expired') {
       return (
         <AuthState
@@ -520,10 +663,10 @@ export default function ProfileScreen() {
           message={authMessage || 'Your saved session is no longer valid. Sign in again.'}
           primaryLabel="Sign In / Sign Up"
           onPrimary={() => navigation.navigate('Login')}
-          secondaryLabel="Try Again"
-          onSecondary={load}
-          tertiaryLabel="Sign Out"
-          onTertiary={clearSession}
+          secondaryLabel="Continue as Guest"
+          onSecondary={async () => { await createGuestProfile(); await refreshGuest(); }}
+          tertiaryLabel="Try Again"
+          onTertiary={load}
         />
       );
     }
@@ -535,10 +678,10 @@ export default function ProfileScreen() {
           message={authMessage || 'We could not reach your profile. Check your connection.'}
           primaryLabel="Sign In / Sign Up"
           onPrimary={() => navigation.navigate('Login')}
-          secondaryLabel="Try Again"
-          onSecondary={load}
-          tertiaryLabel="Sign Out"
-          onTertiary={clearSession}
+          secondaryLabel="Continue as Guest"
+          onSecondary={async () => { await createGuestProfile(); await refreshGuest(); }}
+          tertiaryLabel="Try Again"
+          onTertiary={load}
         />
       );
     }
@@ -546,11 +689,11 @@ export default function ProfileScreen() {
       <AuthState
         icon="👤"
         title="Your anime universe awaits"
-        message="Sign in to build lists, track episodes, earn badges, and see your stats."
+        message="Sign in to sync your list, ratings and fandom activity — or continue as a guest and start exploring right now."
         primaryLabel="Sign In / Sign Up"
         onPrimary={() => navigation.navigate('Login')}
-        secondaryLabel="Try Again"
-        onSecondary={load}
+        secondaryLabel="Continue as Guest"
+        onSecondary={async () => { await createGuestProfile(); await refreshGuest(); }}
         tertiaryLabel="App Settings"
         onTertiary={() => navigation.navigate('Settings')}
       />
@@ -569,7 +712,7 @@ export default function ProfileScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        <View style={[styles.banner, { paddingTop: insets.top + spacing.md }]}>
+        <NeonSurface tint={colors.primary || '#22d3ee'} active style={[styles.banner, { paddingTop: insets.top + spacing.md }]}>
           <View style={styles.bannerActions}>
             <TouchableOpacity
               style={styles.iconButton}
@@ -669,7 +812,7 @@ export default function ProfileScreen() {
               <Text style={styles.signOutText}>Sign Out</Text>
             </TouchableOpacity>
           </FadeInView>
-        </View>
+        </NeonSurface>
 
         <FadeInView delay={190} style={styles.tabs}>
           {TABS.map((t) => {
@@ -686,9 +829,14 @@ export default function ProfileScreen() {
           })}
         </FadeInView>
 
-        {/* Explore this feature */}
+        {/* Quick tools */}
         <FadeInView delay={200} style={styles.exploreSection}>
-          <Text style={[styles.exploreTitle, { color: colors.primary }]}>EXPLORE THIS FEATURE</Text>
+          <View style={styles.exploreHeader}>
+            <Text style={[styles.exploreTitle, { color: colors.primary }]}>QUICK TOOLS</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('AllFeatures')}>
+              <Text style={{ color: colors.textMuted, fontSize: 12, fontWeight: '700' }}>All features →</Text>
+            </TouchableOpacity>
+          </View>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -833,10 +981,10 @@ export default function ProfileScreen() {
                 { label: 'Dropped', value: stats.dropped, color: colors.dropped },
               ].map((s, index) => (
                 <FadeInView key={s.label} delay={Math.min(index * 35, 210)} duration={300} offset={8}>
-                  <View style={styles.statCard}>
+                  <NeonSurface tint={s.color} style={styles.statCard}>
                     <Text style={[styles.statValue, { color: s.color }]}>{s.value}</Text>
                     <Text style={styles.statLabel}>{s.label}</Text>
-                  </View>
+                  </NeonSurface>
                 </FadeInView>
               ))}
             </View>
@@ -873,6 +1021,89 @@ export default function ProfileScreen() {
                     {item.anime?.title?.english || item.anime?.title?.romaji}
                   </Text>
                   <Text style={styles.topScore}>★ {item.score}</Text>
+                </TouchableOpacity>
+              ))
+            )}
+
+            <Text style={styles.sectionTitle}>Top Characters</Text>
+            {(profile.topCharacters || []).length === 0 ? (
+              <Text style={styles.mutedText}>
+                Add favorite characters on the website to build your top 5.
+              </Text>
+            ) : (
+              (profile.topCharacters || []).map((character) => (
+                <View key={character.characterId} style={styles.topRow}>
+                  <Text style={styles.topRank}>#{character.rank}</Text>
+                  <ProfileThumb uri={character.image} style={styles.topPoster} />
+                  <Text style={styles.topTitle} numberOfLines={2}>
+                    {character.name}
+                  </Text>
+                  <Text style={[styles.topScore, styles.characterKind]} numberOfLines={1}>
+                    {character.kind}
+                  </Text>
+                </View>
+              ))
+            )}
+
+            <Text style={styles.sectionTitle}>Vibe Cards</Text>
+            {(profile.vibeCards || []).length === 0 ? (
+              <Text style={styles.mutedText}>
+                Rate anime or favorite characters to create your vibe cards.
+              </Text>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.vibeRow}
+              >
+                {(profile.vibeCards || []).slice(0, 10).map((card) => (
+                  <View key={card.id} style={styles.vibeCard}>
+                    <ProfileThumb uri={card.image} style={styles.vibeImage} />
+                    <Text style={styles.vibeRank}>#{card.rank} · {card.kind}</Text>
+                    <Text style={styles.vibeTitle} numberOfLines={2}>
+                      {card.title}
+                    </Text>
+                    <Text style={styles.vibeSub} numberOfLines={2}>
+                      {card.subtitle}
+                    </Text>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </FadeInView>
+        )}
+
+        {tab === 'manga' && (
+          <FadeInView key="manga" style={styles.tabBody} offset={10} duration={320}>
+            <Text style={styles.sectionTitle}>Manga &amp; Reading</Text>
+            {(profile.mangaEntries || []).length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyIcon}>📚</Text>
+                <Text style={styles.emptyText}>No manga tracked yet</Text>
+                <Text style={styles.emptyHint}>
+                  Add manga on the website to see reading progress here.
+                </Text>
+              </View>
+            ) : (
+              (profile.mangaEntries || []).map((entry) => (
+                <TouchableOpacity
+                  key={`${entry.mediaId}-${entry.subType}`}
+                  style={styles.listRow}
+                  onPress={() => navigation.navigate('Manga')}
+                >
+                  <ProfileThumb uri={entry.coverImage} style={styles.listPoster} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.listTitle} numberOfLines={2}>
+                      {entry.title}
+                    </Text>
+                    <Text style={styles.listMeta}>
+                      {entry.status} · {entry.chapters}
+                      {entry.totalChapters ? ` / ${entry.totalChapters}` : ''} chapters
+                      {entry.score ? ` · ★ ${entry.score}` : ''}
+                    </Text>
+                    <Text style={styles.listMeta}>{entry.subType}</Text>
+                  </View>
+                  <Text style={styles.moreChevron}>›</Text>
                 </TouchableOpacity>
               ))
             )}
@@ -1065,7 +1296,7 @@ const styles = themed(() => ({
   },
   socialLabel: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 2,
   },
   socialLink: {
@@ -1084,7 +1315,7 @@ const styles = themed(() => ({
     alignItems: 'center',
   },
   editButtonText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: fontSize.sm,
   },
@@ -1125,18 +1356,23 @@ const styles = themed(() => ({
     fontWeight: '700',
   },
   tabTextActive: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
   },
   exploreSection: {
     marginTop: spacing.md,
+  },
+  exploreHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
   },
   exploreTitle: {
     color: colors.text,
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1.2,
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.sm,
   },
   exploreRow: {
     paddingHorizontal: spacing.md,
@@ -1161,7 +1397,7 @@ const styles = themed(() => ({
   exploreEmoji: { fontSize: 19 },
   exploreCopy: { flex: 1 },
   exploreLabel: { fontSize: 13, fontWeight: '800' },
-  exploreSub: { fontSize: 10, marginTop: 2, lineHeight: 14 },
+  exploreSub: { fontSize: 12, marginTop: 2, lineHeight: 14 },
   exploreArrow: { fontSize: 20, fontWeight: '700' },
   tabBody: {
     padding: spacing.md,
@@ -1188,7 +1424,7 @@ const styles = themed(() => ({
     fontWeight: '600',
   },
   filterTextActive: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
   },
   listRow: {
@@ -1237,7 +1473,7 @@ const styles = themed(() => ({
     paddingVertical: 2,
   },
   statusText: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '800',
   },
   statsGrid: {
@@ -1333,6 +1569,48 @@ const styles = themed(() => ({
     fontWeight: '800',
     marginLeft: spacing.sm,
   },
+  characterKind: {
+    color: colors.textDim,
+    fontSize: 12,
+    fontWeight: '700',
+    maxWidth: 72,
+    textAlign: 'right',
+  },
+  vibeRow: {
+    gap: spacing.sm,
+    paddingBottom: spacing.xs,
+  },
+  vibeCard: {
+    width: 132,
+    padding: spacing.sm,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 0.5,
+    borderColor: colors.border,
+  },
+  vibeImage: {
+    width: '100%',
+    height: 104,
+    borderRadius: borderRadius.sm,
+    backgroundColor: colors.surfaceLight,
+    marginBottom: spacing.xs,
+  },
+  vibeRank: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  vibeTitle: {
+    color: colors.text,
+    fontSize: fontSize.xs,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  vibeSub: {
+    color: colors.textDim,
+    fontSize: 12,
+    marginTop: 2,
+  },
   badgeGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1360,13 +1638,13 @@ const styles = themed(() => ({
   },
   badgePoints: {
     color: colors.primary,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
     marginTop: 2,
   },
   badgeDate: {
     color: colors.textDim,
-    fontSize: 9,
+    fontSize: 11,
     marginTop: 2,
   },
   reviewCard: {
@@ -1398,7 +1676,7 @@ const styles = themed(() => ({
   },
   reviewMeta: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 2,
   },
   moreBusy: {
@@ -1430,7 +1708,7 @@ const styles = themed(() => ({
   },
   moreSub: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 2,
     lineHeight: 14,
   },
@@ -1465,7 +1743,7 @@ const styles = themed(() => ({
   },
   activityTime: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 2,
   },
   emptyBox: {
@@ -1495,7 +1773,7 @@ const styles = themed(() => ({
     borderRadius: borderRadius.md,
   },
   emptyButtonText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: fontSize.sm,
   },
@@ -1530,7 +1808,7 @@ const styles = themed(() => ({
     borderRadius: borderRadius.md,
   },
   authButtonText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: fontSize.md,
   },
@@ -1543,4 +1821,44 @@ const styles = themed(() => ({
     marginTop: spacing.sm,
     textDecorationLine: 'underline',
   },
+  guestCard: {
+    padding: spacing.lg,
+  },
+  guestHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  guestAvatar: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guestEmoji: { fontSize: 30 },
+  guestBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    marginBottom: 6,
+  },
+  guestBadgeText: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  guestName: { fontSize: 22, fontWeight: '900' },
+  guestHandle: { fontSize: 12, marginTop: 3 },
+  guestBio: { fontSize: 13, lineHeight: 19, marginTop: 14 },
+  guestActions: { flexDirection: 'row', gap: 10, marginTop: 16, flexWrap: 'wrap' },
+  guestPrimary: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 12 },
+  guestPrimaryText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
+  guestSecondary: { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, borderWidth: 1 },
+  guestSecondaryText: { fontWeight: '700', fontSize: 13 },
+  guestSectionTitle: { fontSize: 18, fontWeight: '900', marginTop: 22, marginBottom: 12 },
+  guestGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  guestTile: { width: '47%', flexGrow: 0 },
+  guestTileInner: { padding: spacing.md, minHeight: 110 },
+  guestTileIcon: { fontSize: 22, marginBottom: 8 },
+  guestTileTitle: { fontSize: 14, fontWeight: '800' },
+  guestTileSub: { fontSize: 11.5, marginTop: 4, lineHeight: 16 },
 }));

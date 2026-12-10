@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  ScrollView,
   TextInput,
   TouchableOpacity,
   StyleSheet,
@@ -12,6 +13,8 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/ScreenHeader';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import SafeImage from '../components/SafeImage';
 import FadeInView from '../components/FadeInView';
 import ErrorView from '../components/ErrorView';
@@ -20,6 +23,7 @@ import PressableScale from '../components/PressableScale';
 import AdBanner from '../components/AdBanner';
 import { useTheme } from '../hooks/useTheme';
 import { colors, borderRadius, fontSize, spacing, themed } from '../theme';
+import { alpha, neon, panel } from '../theme/cinematic';
 import {
   loadDiscover,
   localCollectionForMode,
@@ -30,9 +34,11 @@ import {
 } from '../services/discoverData';
 import { putLocalRecord, removeLocalRecord } from '../services/localRepo';
 import { clearScreenCache, getScreenCache, setScreenCache } from '../utils/screenCache';
+import { LIST_PERF } from '../utils/listPerf';
 import type { DiscoverMode } from '../types';
 
 const CHIP_MODES = new Set<DiscoverMode>(['genres', 'tags', 'a-z']);
+const DISCOVER_CACHE_TTL = 3 * 60_000;
 
 function placeholderFor(mode: DiscoverMode): string {
   if (mode === 'watch-order') return 'Search an anime to build its watch order';
@@ -86,7 +92,7 @@ export default function DiscoverScreen() {
   const load = useCallback(
     async (force = false) => {
       if (!force) {
-        const cached = getScreenCache<DiscoverResult>(cacheKey, 60_000);
+        const cached = getScreenCache<DiscoverResult>(cacheKey, DISCOVER_CACHE_TTL);
         if (cached) {
           setData(cached);
           setLoading(false);
@@ -109,17 +115,25 @@ export default function DiscoverScreen() {
   );
 
   useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+    // A fresh snapshot paints immediately; only show a skeleton when we truly
+    // have nothing to render.
+    if (!getScreenCache<DiscoverResult>(cacheKey, DISCOVER_CACHE_TTL)) setLoading(true);
+    void load();
+  }, [cacheKey, load]);
 
   const meta = useMemo(() => modeMeta(mode), [mode]);
   const isChips = CHIP_MODES.has(mode) && !letter;
   const canAdd = modeHasAdd(mode);
   const collection = localCollectionForMode(mode);
+  const singleColumn = mode === 'random' || mode === 'watch-order' || mode === 'compare';
 
   const openItem = useCallback(
     async (item: DiscoverItem) => {
+      const route = item.meta?.route as string | undefined;
+      if (route) {
+        navigation.navigate(route);
+        return;
+      }
       const targetMode = item.meta?.targetMode as DiscoverMode | undefined;
       if (targetMode) {
         setMode(targetMode);
@@ -194,49 +208,66 @@ export default function DiscoverScreen() {
   const renderCard = (item: DiscoverItem, index: number) => {
     const showImage = !isChips && !!item.image && item.kind !== 'info';
     return (
-      <FadeInView delay={Math.min((index % 8) * 28, 220)} offset={12}>
+      <FadeInView delay={Math.min((index % 8) * 28, 220)} offset={12} from="left">
         <PressableScale
           accessibilityLabel={item.title}
           onPress={() => void openItem(item)}
-          style={[
-            styles.card,
-            isChips && styles.chipCard,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
+          style={styles.cardWrap}
         >
-          {showImage ? (
-            <SafeImage
-              uri={item.image}
-              fallbackLabel={item.title}
-              style={[styles.image, { backgroundColor: colors.background }]}
-            />
-          ) : null}
-          <View style={styles.cardBody}>
-            <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={isChips ? 1 : 2}>
-              {item.title}
-            </Text>
-            {!!item.subtitle && !isChips ? (
-              <Text style={[styles.cardSubtitle, { color: colors.textDim }]} numberOfLines={2}>
-                {item.subtitle}
-              </Text>
+          <NeonSurface tint={colors.primary} style={[styles.card, isChips && styles.chipCard]}>
+            {!isChips ? (
+              <View
+                pointerEvents="none"
+                style={[styles.cardInkSlash, { backgroundColor: alpha(colors.primary, 0.65) }]}
+              />
             ) : null}
-            <View style={styles.badgeRow}>
-              {!!item.badge ? (
-                <Text style={[styles.badge, { color: colors.primary }]}>{item.badge}</Text>
+            {showImage ? (
+              <SafeImage
+                uri={item.image}
+                fallbackLabel={item.title}
+                style={[styles.image, { backgroundColor: colors.background }]}
+              />
+            ) : null}
+            <View style={styles.cardBody}>
+              <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={2}>
+                {item.title}
+              </Text>
+              {!!item.subtitle && !isChips ? (
+                <Text style={[styles.cardSubtitle, { color: colors.textDim }]} numberOfLines={2}>
+                  {item.subtitle}
+                </Text>
               ) : null}
-              {!!item.score ? (
-                <Text style={[styles.score, { color: colors.success }]}>★ {item.score.toFixed(1)}</Text>
-              ) : null}
+              <View style={styles.badgeRow}>
+                {!!item.badge ? (
+                  <Text style={[styles.badge, { color: colors.primary }]}>{item.badge}</Text>
+                ) : null}
+                {!!item.score ? (
+                  <Text style={[styles.score, { color: colors.success }]}>★ {item.score.toFixed(1)}</Text>
+                ) : null}
+              </View>
             </View>
-          </View>
+          </NeonSurface>
         </PressableScale>
       </FadeInView>
     );
   };
 
+  const quickSections: { label: string; emoji: string; action: () => void }[] = [
+    { label: 'Trending', emoji: '🔥', action: () => navigation.navigate('Trending') },
+    { label: 'Popular', emoji: '⭐', action: () => navigation.navigate('Browse', { sort: 'POPULARITY_DESC', title: 'Popular Anime' }) },
+    { label: 'Top Rated', emoji: '🏆', action: () => navigation.navigate('Browse', { sort: 'SCORE_DESC', title: 'Top Rated' }) },
+    { label: 'Isekai', emoji: '🌀', action: () => navigation.navigate('Browse', { genre: 'Fantasy', title: 'Isekai / Fantasy' }) },
+    { label: 'Romance', emoji: '💗', action: () => navigation.navigate('Browse', { genre: 'Romance', title: 'Romance Anime' }) },
+    { label: 'Action', emoji: '⚔️', action: () => navigation.navigate('Browse', { genre: 'Action', title: 'Action Anime' }) },
+    { label: 'Comedy', emoji: '😂', action: () => navigation.navigate('Browse', { genre: 'Comedy', title: 'Comedy Anime' }) },
+    { label: 'Random', emoji: '🎲', action: () => { setMode('random'); setInput(''); setQuery(''); setLetter(undefined); setTag(undefined); setMediaId(undefined); } },
+  ];
+
   const header = (
-    <FadeInView>
-      <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+    <FadeInView delay={20} from="left">
+      <NeonSurface tint={colors.primary} active style={styles.infoCard}>
+        <View pointerEvents="none" style={[styles.heroInkSpine, { backgroundColor: alpha(colors.primary, 0.95) }]} />
+        <View pointerEvents="none" style={[styles.heroInkCut, { backgroundColor: alpha(colors.primary, 0.8) }]} />
         <Text style={[styles.heading, { color: colors.text }]}>{data?.title || meta.title}</Text>
         <Text style={[styles.subtitle, { color: colors.textMuted }]}>
           {data?.subtitle || meta.subtitle}
@@ -244,7 +275,20 @@ export default function DiscoverScreen() {
         {!!data?.note ? (
           <Text style={[styles.note, { color: colors.textDim }]}>{data.note}</Text>
         ) : null}
-      </View>
+      </NeonSurface>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionRow}>
+        {quickSections.map((sec) => (
+          <TouchableOpacity
+            key={sec.label}
+            onPress={sec.action}
+            style={[styles.sectionChip, { borderColor: alpha(colors.primary, 0.35), backgroundColor: alpha(colors.surface, 0.9) }]}
+          >
+            <Text style={styles.sectionEmoji}>{sec.emoji}</Text>
+            <Text style={[styles.sectionLabel, { color: colors.text }]}>{sec.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
 
       <View
         style={[styles.searchBox, { borderColor: colors.border, backgroundColor: colors.surface }]}
@@ -285,7 +329,7 @@ export default function DiscoverScreen() {
       ) : null}
 
       {canAdd && collection ? (
-        <View style={[styles.addBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <NeonSurface tint={colors.primary} style={styles.addBox}>
           <Text style={[styles.addTitle, { color: colors.text }]}>Add a saved entry</Text>
           <View style={styles.addRow}>
             <TextInput
@@ -307,7 +351,7 @@ export default function DiscoverScreen() {
           <Text style={[styles.addHint, { color: colors.textDim }]}>
             Saved on your device.
           </Text>
-        </View>
+        </NeonSurface>
       ) : null}
     </FadeInView>
   );
@@ -317,17 +361,21 @@ export default function DiscoverScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={colors.primary} tintAlt={neon.violet} intensity={0.6} />
       <ScreenHeader
         title={data?.title || meta.title}
         subtitle={meta.subtitle}
         emoji="🧭"
+        accent={colors.primary}
       />
 
       <FlatList<DiscoverItem>
+        {...LIST_PERF}
+        key={isChips ? 'chips-grid' : singleColumn ? 'single-grid' : 'card-grid'}
         data={data?.items || []}
         keyExtractor={(item, index) => `${item.id}-${index}`}
-        numColumns={isChips ? 3 : 2}
-        columnWrapperStyle={isChips ? styles.chipRow : styles.cardRow}
+        numColumns={isChips ? 3 : singleColumn ? 1 : 2}
+        columnWrapperStyle={isChips ? styles.chipRow : singleColumn ? undefined : styles.cardRow}
         style={styles.list}
         contentContainerStyle={{
           paddingHorizontal: spacing.md,
@@ -366,6 +414,33 @@ const styles = themed(() => ({
     flex: 1,
     backgroundColor: colors.background,
   },
+  // Panels wrap their own content so borders never stop short of the card.
+  heroInkSpine: {
+    position: 'absolute',
+    top: panel.notch,
+    bottom: panel.notch,
+    left: 0,
+    width: panel.spine,
+    borderRadius: panel.spine,
+  },
+  heroInkCut: {
+    position: 'absolute',
+    top: 14,
+    right: 5,
+    width: 22,
+    height: 1.5,
+    borderRadius: 1,
+    transform: [{ rotate: `${panel.slash}deg` }],
+  },
+  cardInkSlash: {
+    position: 'absolute',
+    top: 10,
+    right: 4,
+    width: 18,
+    height: 1.5,
+    borderRadius: 1,
+    transform: [{ rotate: `${panel.slash}deg` }],
+  },
   list: {
     flex: 1,
   },
@@ -373,8 +448,6 @@ const styles = themed(() => ({
     paddingBottom: spacing.sm,
   },
   infoCard: {
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     padding: spacing.md,
     marginBottom: spacing.sm,
   },
@@ -426,8 +499,6 @@ const styles = themed(() => ({
     fontWeight: '800',
   },
   addBox: {
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     padding: spacing.md,
     marginBottom: spacing.md,
   },
@@ -454,32 +525,34 @@ const styles = themed(() => ({
     justifyContent: 'center',
   },
   addButtonText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: fontSize.sm,
   },
   addHint: {
-    fontSize: 10,
+    fontSize: 12,
     marginTop: spacing.xs,
   },
+  sectionRow: { paddingBottom: spacing.sm, gap: 8, paddingRight: spacing.md },
+  sectionChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 999, borderWidth: 1 },
+  sectionEmoji: { fontSize: 13 },
+  sectionLabel: { fontSize: 12, fontWeight: '700' },
   cardRow: {
     gap: spacing.md,
   },
   chipRow: {
     gap: spacing.sm,
   },
-  card: {
+  cardWrap: {
     flex: 1,
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
-    overflow: 'hidden',
     marginBottom: spacing.md,
   },
+  card: {
+    flex: 1,
+  },
   chipCard: {
-    minHeight: 62,
+    minHeight: 74,
     justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: spacing.xs,
   },
   image: {
     width: '100%',
@@ -487,15 +560,17 @@ const styles = themed(() => ({
   },
   cardBody: {
     padding: spacing.sm,
+    alignSelf: 'stretch',
   },
   cardTitle: {
     fontSize: fontSize.sm,
     fontWeight: '800',
+    lineHeight: 18,
   },
   cardSubtitle: {
-    fontSize: 10,
+    fontSize: 12,
     marginTop: spacing.xs,
-    lineHeight: 14,
+    lineHeight: 16,
   },
   badgeRow: {
     flexDirection: 'row',
@@ -504,11 +579,11 @@ const styles = themed(() => ({
     marginTop: spacing.xs,
   },
   badge: {
-    fontSize: 9,
+    fontSize: 12,
     fontWeight: '900',
   },
   score: {
-    fontSize: 9,
+    fontSize: 12,
     fontWeight: '900',
   },
   empty: {

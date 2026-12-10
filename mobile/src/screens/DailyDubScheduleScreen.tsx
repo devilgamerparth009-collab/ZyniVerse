@@ -24,6 +24,8 @@ import {
 } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import PressableScale from '../components/PressableScale';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import FadeInView from '../components/FadeInView';
 import { spacing, borderRadius } from '../theme';
 import { cleanText, timeAgo } from '../utils/helpers';
@@ -166,7 +168,7 @@ function ChannelBadge({ channel, size = 44 }: { channel: any; size?: number }) {
         width: size,
         height: size,
         borderRadius: 12,
-        backgroundColor: '#121422',
+        backgroundColor: '#EEF1F8',
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
@@ -450,7 +452,8 @@ export default function DailyDubScheduleScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScreenHeader title="Daily Dub Schedule" subtitle={subtitle} emoji="📅" />
+      <AmbientGlow tint={tint} tintAlt="#fbbf24" intensity={0.7} />
+      <ScreenHeader title="Daily Dub Schedule" subtitle={subtitle} emoji="📅" accent={tint} />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -459,7 +462,7 @@ export default function DailyDubScheduleScreen() {
       >
         {/* Hero */}
         <FadeInView delay={30}>
-          <View style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <NeonSurface tint={tint} active style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={[styles.heroGlow, { backgroundColor: `${tint}22` }]} />
             <Text style={styles.heroEmoji}>🇮🇳</Text>
             <View style={{ flex: 1 }}>
@@ -469,7 +472,7 @@ export default function DailyDubScheduleScreen() {
                 official videos. Unannounced slots show TIME TBA — never a guessed time.
               </Text>
             </View>
-          </View>
+          </NeonSurface>
         </FadeInView>
 
         {/* Tabs */}
@@ -750,8 +753,9 @@ export default function DailyDubScheduleScreen() {
                       const ep = episodeNumber(item.entry.title);
                       return (
                         <FadeInView key={item.key} delay={40 + Math.min(gi * 3 + i, 10) * 25} offset={10}>
+                          <NeonSurface tint={color} style={styles.card}>
                           <PressableScale
-                            style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                            style={{ backgroundColor: 'transparent', borderWidth: 0, padding: 0 }}
                             onPress={() => openEntry(item.entry)}
                           >
                             <View style={styles.thumbWrap}>
@@ -791,6 +795,7 @@ export default function DailyDubScheduleScreen() {
                               </View>
                             </View>
                           </PressableScale>
+                          </NeonSurface>
                         </FadeInView>
                       );
                     })}
@@ -980,7 +985,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  noticeText: { fontSize: 11, lineHeight: 16 },
+  noticeText: { fontSize: 12, lineHeight: 16 },
   tabBar: {
     flexDirection: 'row',
     gap: 8,
@@ -1004,9 +1009,9 @@ const styles = StyleSheet.create({
   },
   dayChipText: { fontSize: 12, fontWeight: '800' },
   countDot: { minWidth: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  countDotText: { fontSize: 9, fontWeight: '900' },
+  countDotText: { fontSize: 11, fontWeight: '900' },
   filterChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: borderRadius.full, borderWidth: 1 },
-  filterText: { fontSize: 11, fontWeight: '700' },
+  filterText: { fontSize: 12, fontWeight: '700' },
   channelChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1017,7 +1022,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     maxWidth: 170,
   },
-  channelChipText: { fontSize: 11, fontWeight: '800' },
+  channelChipText: { fontSize: 12, fontWeight: '800' },
   liveDotSmall: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#ef4444' },
   groupHead: {
     flexDirection: 'row',
@@ -1028,7 +1033,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   groupTitle: { fontSize: 14, fontWeight: '900' },
-  groupMeta: { fontSize: 10, fontWeight: '700' },
+  groupMeta: { fontSize: 12, fontWeight: '700' },
   card: {
     flexDirection: 'row',
     marginHorizontal: spacing.md,
@@ -1038,7 +1043,7 @@ const styles = StyleSheet.create({
     padding: 10,
     gap: 12,
   },
-  thumbWrap: { width: 112, height: 76, borderRadius: borderRadius.md, overflow: 'hidden', backgroundColor: '#0a0b12' },
+  thumbWrap: { width: 112, height: 76, borderRadius: borderRadius.md, overflow: 'hidden', backgroundColor: '#EEF1F8' },
   thumb: { width: '100%', height: '100%' },
   playBadge: {
     position: 'absolute',
@@ -1051,15 +1056,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playIcon: { color: '#fff', fontSize: 9, marginLeft: 1 },
+  playIcon: { color: '#fff', fontSize: 11, marginLeft: 1 },
   langBadge: { position: 'absolute', bottom: 5, right: 5, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-  langBadgeText: { color: '#0b0b10', fontSize: 9, fontWeight: '900' },
+  langBadgeText: { color: '#0b0b10', fontSize: 11, fontWeight: '900' },
   cardTitle: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
-  cardMeta: { fontSize: 10, marginTop: 3 },
+  cardMeta: { fontSize: 12, marginTop: 3 },
   cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
   epPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1 },
-  epText: { fontSize: 9, fontWeight: '900' },
-  watchText: { fontSize: 11, fontWeight: '800' },
+  epText: { fontSize: 11, fontWeight: '900' },
+  watchText: { fontSize: 12, fontWeight: '800' },
   tvCard: {
     margin: spacing.md,
     borderRadius: borderRadius.lg,
@@ -1070,7 +1075,7 @@ const styles = StyleSheet.create({
   tvAccent: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 },
   tvHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: spacing.md },
   tvName: { fontSize: 16, fontWeight: '900' },
-  tvMeta: { fontSize: 11, marginTop: 2 },
+  tvMeta: { fontSize: 12, marginTop: 2 },
   slotRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1083,9 +1088,9 @@ const styles = StyleSheet.create({
   },
   slotTime: { width: 46 },
   slotStart: { fontSize: 13, fontWeight: '800' },
-  slotEnd: { fontSize: 10 },
+  slotEnd: { fontSize: 12 },
   slotShow: { fontSize: 13, fontWeight: '700' },
-  slotDesc: { fontSize: 10, marginTop: 2 },
+  slotDesc: { fontSize: 12, marginTop: 2 },
   nowPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   nowPillText: { color: '#0b0b10', fontSize: 8, fontWeight: '900' },
   center: { alignItems: 'center', paddingVertical: 54, paddingHorizontal: 30, gap: 8 },

@@ -12,6 +12,9 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { WebView } from 'react-native-webview';
 import { useTheme } from '../hooks/useTheme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
 import { api } from '../services/api';
 import { spacing, borderRadius } from '../theme';
 import { canLoadInAppWebView, internalPath, SAFE_WEB_ORIGIN } from '../utils/safeLinks';
@@ -126,17 +129,9 @@ export default function WebScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.6} />
       {/* Header */}
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: insets.top + 8,
-            backgroundColor: colors.background,
-            borderBottomColor: colors.border,
-          },
-        ]}
-      >
+      <NeonSurface tint={tint} style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <TouchableOpacity
           style={[styles.iconBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
           onPress={() => navigation.goBack()}
@@ -163,7 +158,7 @@ export default function WebScreen() {
         >
           <Text style={[styles.iconTextSmall, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
-      </View>
+      </NeonSurface>
 
       {/* Progress bar */}
       <View style={[styles.progressTrack, { backgroundColor: colors.surface }]}>
@@ -171,28 +166,36 @@ export default function WebScreen() {
       </View>
 
       {failed ? (
-        <View style={styles.center}>
-          <Text style={{ fontSize: 40 }}>📡</Text>
-          <Text style={[styles.failTitle, { color: colors.text }]}>Could not load this page</Text>
-          <Text style={[styles.failText, { color: colors.textMuted }]}>
-            Check your connection and tap “Try again”. Everything stays inside the app.
-          </Text>
-          <TouchableOpacity
-            style={[styles.retry, { backgroundColor: tint }]}
-            onPress={() => {
-              setFailed(false);
-              setLoading(true);
-              webRef.current?.reload();
-            }}
-          >
-            <Text style={styles.retryText}>Try again</Text>
-          </TouchableOpacity>
-        </View>
+        <FadeInView delay={0} from="up" style={styles.chromeWrap}>
+          <NeonSurface tint={tint} active style={styles.chromePanel}>
+            <View style={styles.center}>
+              <Text style={{ fontSize: 40 }}>📡</Text>
+              <Text style={[styles.failTitle, { color: colors.text }]}>Could not load this page</Text>
+              <Text style={[styles.failText, { color: colors.textMuted }]}>
+                Check your connection and tap “Try again”. Everything stays inside the app.
+              </Text>
+              <TouchableOpacity
+                style={[styles.retry, { backgroundColor: tint }]}
+                onPress={() => {
+                  setFailed(false);
+                  setLoading(true);
+                  webRef.current?.reload();
+                }}
+              >
+                <Text style={styles.retryText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          </NeonSurface>
+        </FadeInView>
       ) : !source ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={tint} size="large" />
-          <Text style={[styles.failText, { color: colors.textMuted }]}>Preparing your session…</Text>
-        </View>
+        <FadeInView delay={40} from="up" style={styles.chromeWrap}>
+          <NeonSurface tint={tint} style={styles.chromePanel}>
+            <View style={styles.center}>
+              <ActivityIndicator color={tint} size="large" />
+              <Text style={[styles.failText, { color: colors.textMuted }]}>Preparing your session…</Text>
+            </View>
+          </NeonSurface>
+        </FadeInView>
       ) : (
         <WebView
           ref={webRef}
@@ -232,15 +235,9 @@ export default function WebScreen() {
       )}
 
       {/* Bottom toolbar */}
-      <View
-        style={[
-          styles.toolbar,
-          {
-            paddingBottom: insets.bottom + 8,
-            backgroundColor: colors.surface,
-            borderTopColor: colors.border,
-          },
-        ]}
+      <NeonSurface
+        tint={tint}
+        style={[styles.toolbar, { paddingBottom: insets.bottom + 8 }]}
       >
         <TouchableOpacity
           style={styles.toolBtn}
@@ -255,11 +252,13 @@ export default function WebScreen() {
         <TouchableOpacity style={styles.toolBtn} onPress={() => navigation.goBack()}>
           <Text style={[styles.toolText, { color: tint }]}>✕ Close</Text>
         </TouchableOpacity>
-      </View>
+      </NeonSurface>
 
       {loading && !failed && (
-        <View pointerEvents="none" style={[styles.loadingPill, { backgroundColor: `${tint}22`, borderColor: tint }]}>
-          <Text style={[styles.loadingPillText, { color: tint }]}>Loading…</Text>
+        <View pointerEvents="none" style={styles.loadingPillWrap}>
+          <NeonSurface tint={tint} style={styles.loadingPill}>
+            <Text style={[styles.loadingPillText, { color: tint }]}>Loading…</Text>
+          </NeonSurface>
         </View>
       )}
     </View>
@@ -272,7 +271,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.md,
     paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   iconBtn: {
     width: 36,
@@ -285,9 +283,11 @@ const styles = StyleSheet.create({
   iconText: { fontSize: 24, lineHeight: 26, marginTop: -2 },
   iconTextSmall: { fontSize: 17, fontWeight: '700' },
   title: { fontSize: 14, fontWeight: '800' },
-  host: { fontSize: 10, marginTop: 1 },
+  host: { fontSize: 12, marginTop: 1 },
   progressTrack: { height: 2, width: '100%' },
   progressBar: { height: 2 },
+  chromeWrap: { flex: 1, margin: spacing.md },
+  chromePanel: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
   failTitle: { fontSize: 16, fontWeight: '800' },
   failText: { fontSize: 12, textAlign: 'center', lineHeight: 17 },
@@ -298,18 +298,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
     alignItems: 'center',
     paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
   toolBtn: { paddingHorizontal: 14, paddingVertical: 6 },
   toolText: { fontSize: 12, fontWeight: '700' },
-  loadingPill: {
+  loadingPillWrap: {
     position: 'absolute',
     top: 96,
     alignSelf: 'center',
-    borderWidth: 1,
-    borderRadius: borderRadius.full,
+  },
+  loadingPill: {
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
-  loadingPillText: { fontSize: 10, fontWeight: '800' },
+  loadingPillText: { fontSize: 12, fontWeight: '800' },
 });

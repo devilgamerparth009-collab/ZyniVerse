@@ -13,6 +13,7 @@ import { useNavigation } from '@react-navigation/native';
 import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
 import { useTheme } from '../hooks/useTheme';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { api } from '../services/api';
 import { DubEntry, DubScheduleLanguage, DubScheduleResponse } from '../types';
 import { getPreferredDubLanguage } from '../services/prefs';
@@ -49,7 +50,8 @@ function DubCard({
 }) {
   const tags = dubTags(entry);
   return (
-    <TouchableOpacity style={styles.card} activeOpacity={0.8} onPress={onPress} disabled={busy}>
+    <NeonSurface tint={colors.primary} style={styles.card}>
+    <TouchableOpacity style={{ backgroundColor: 'transparent', borderWidth: 0, padding: 0 }} activeOpacity={0.8} onPress={onPress} disabled={busy}>
       <View style={styles.posterWrap}>
         <SafeImage
           uri={entry.image}
@@ -85,6 +87,7 @@ function DubCard({
         </Text>
       ) : null}
     </TouchableOpacity>
+    </NeonSurface>
   );
 }
 
@@ -245,11 +248,9 @@ export default function DubbedScreen() {
       </FadeInView>
 
       <FadeInView delay={60}>
+        <NeonSurface tint={primaryAccent} active style={styles.dailyScheduleBanner}>
         <TouchableOpacity
-          style={[
-            styles.dailyScheduleBanner,
-            { borderColor: `${colors.secondary}66`, backgroundColor: colors.surface },
-          ]}
+          style={{ backgroundColor: 'transparent', borderWidth: 0, padding: 0 }}
           activeOpacity={0.85}
           onPress={() => navigation.navigate('HindiDub', { tab: 'all' })}
         >
@@ -263,6 +264,7 @@ export default function DubbedScreen() {
             </Text>
           </View>
         </TouchableOpacity>
+        </NeonSurface>
       </FadeInView>
 
       <FadeInView delay={110}>
@@ -383,7 +385,7 @@ const styles = themed(() => ({
     fontWeight: '700',
   },
   langTextActive: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
   },
   section: {
@@ -450,12 +452,12 @@ const styles = themed(() => ({
   },
   scoreText: {
     color: colors.warning,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
   },
   busyOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10,10,15,0.6)',
+    backgroundColor: 'rgba(255,255,255,0.75)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -478,12 +480,12 @@ const styles = themed(() => ({
     paddingVertical: 0,
   },
   tagText: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '800',
   },
   comingText: {
     color: colors.textDim,
-    fontSize: 9,
+    fontSize: 11,
     marginTop: 3,
   },
   empty: {
@@ -522,7 +524,7 @@ const styles = themed(() => ({
     fontWeight: '800',
   },
   dailyScheduleSub: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     marginTop: 2,
   },

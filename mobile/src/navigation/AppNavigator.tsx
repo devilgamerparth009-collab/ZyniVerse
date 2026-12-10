@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { RootStackParamList } from './types';
 import TabNavigator from './TabNavigator';
@@ -48,6 +48,17 @@ import FeedScreen from '../screens/FeedScreen';
 import HubScreen from '../screens/HubScreen';
 import DiscoverScreen from '../screens/DiscoverScreen';
 import AllFeaturesScreen from '../screens/AllFeaturesScreen';
+import StaticInfoScreen from '../screens/StaticInfoScreen';
+import SpotlightScreen from '../screens/SpotlightScreen';
+import SocialSpotlightScreen from '../screens/SocialSpotlightScreen';
+import MovieBoxOfficeScreen from '../screens/MovieBoxOfficeScreen';
+import ConventionsScreen from '../screens/ConventionsScreen';
+import ConventionDetailScreen from '../screens/ConventionDetailScreen';
+import ClubsScreen from '../screens/ClubsScreen';
+import ClubDetailScreen from '../screens/ClubDetailScreen';
+import RoomsScreen from '../screens/RoomsScreen';
+import SpinScreen from '../screens/SpinScreen';
+import BadgesScreen from '../screens/BadgesScreen';
 import EpisodePulseScreen from '../screens/EpisodePulseScreen';
 import DiscoverPeopleScreen from '../screens/DiscoverPeopleScreen';
 import FollowListScreen from '../screens/FollowListScreen';
@@ -69,13 +80,14 @@ export default function AppNavigator() {
     <Stack.Navigator
       initialRouteName="Splash"
       screenOptions={{
-        headerStyle: { backgroundColor: alpha(colors.background, 0.96) },
-        headerTintColor: colors.primary || neon.cyan,
-        headerTitleStyle: { color: colors.text, fontWeight: '700', fontSize: 16 },
+        headerStyle: { backgroundColor: colors.background },
+        headerTintColor: colors.primary || neon.violet,
+        headerTitleStyle: { color: colors.text, fontWeight: '700', fontSize: 17 },
+        headerShadowVisible: false,
         headerBackButtonDisplayMode: 'minimal',
         contentStyle: { backgroundColor: colors.background },
         animation: reducedMotion ? 'none' : 'slide_from_right',
-        animationDuration: reducedMotion ? 0 : 280,
+        animationDuration: reducedMotion ? 0 : 260,
       }}
     >
       <Stack.Screen
@@ -209,6 +221,25 @@ export default function AppNavigator() {
         options={{ headerShown: false, animation: 'slide_from_right' }}
       />
       <Stack.Screen name="AllFeatures" component={AllFeaturesScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="StaticInfo" component={StaticInfoScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Spotlight" component={SpotlightScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="SocialSpotlight" component={SocialSpotlightScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="MovieBoxOffice" component={MovieBoxOfficeScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Conventions" component={ConventionsScreen} options={{ headerShown: false }} />
+      <Stack.Screen
+        name="ConventionDetail"
+        component={ConventionDetailScreen}
+        options={({ route }) => ({ title: route.params.title || 'Convention' })}
+      />
+      <Stack.Screen name="Clubs" component={ClubsScreen} options={{ headerShown: false }} />
+      <Stack.Screen
+        name="ClubDetail"
+        component={ClubDetailScreen}
+        options={({ route }) => ({ title: route.params.title || 'Club' })}
+      />
+      <Stack.Screen name="Rooms" component={RoomsScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Spin" component={SpinScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Badges" component={BadgesScreen} options={{ headerShown: false }} />
       <Stack.Screen name="EpisodePulse" component={EpisodePulseScreen} options={{ headerShown: false }} />
       <Stack.Screen name="DiscoverPeople" component={DiscoverPeopleScreen} options={{ headerShown: false }} />
       <Stack.Screen name="FollowList" component={FollowListScreen} options={{ headerShown: false }} />

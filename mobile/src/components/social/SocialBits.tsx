@@ -285,7 +285,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 2,
     borderRadius: borderRadius.full,
   },
-  primaryBtnText: { color: '#0a0a0f', fontSize: fontSize.sm, fontWeight: '900' },
+  primaryBtnText: { color: '#FFFFFF', fontSize: fontSize.sm, fontWeight: '900' },
   avatarWrap: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarLetter: { fontWeight: '900' },
   pill: {
@@ -298,5 +298,5 @@ const styles = StyleSheet.create({
   },
   pillSmall: { paddingHorizontal: 10, paddingVertical: 5, minWidth: 0 },
   pillText: { fontSize: fontSize.xs, fontWeight: '800' },
-  pillTextSmall: { fontSize: 10 },
+  pillTextSmall: { fontSize: 12 },
 });

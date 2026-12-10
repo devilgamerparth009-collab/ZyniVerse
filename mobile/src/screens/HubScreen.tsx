@@ -1,4 +1,5 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -12,9 +13,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import ScreenHeader from '../components/ScreenHeader';
+import FadeInView from '../components/FadeInView';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { useTheme } from '../hooks/useTheme';
 import { spacing, fontSize, borderRadius } from '../theme';
+import { alpha, neon, panel, radius, space } from '../theme/cinematic';
 import { api } from '../services/api';
+import { getScreenCache } from '../utils/screenCache';
+import { useCachedLoader } from '../hooks/useCachedLoader';
 import { absoluteAvatarUrl, cleanText, timeAgo } from '../utils/helpers';
 import { openSafeWebUrl } from '../utils/safeLinks';
 
@@ -38,6 +44,8 @@ interface HubConfig {
   hrefBase?: string;
   hrefField?: string;
 }
+
+const HUB_CACHE_TTL = 3 * 60_000;
 
 const HUBS: Record<string, HubConfig> = {
   community: { endpoint: '/feed', itemsKey: 'items', emoji: '🌐', title: 'Community', subtitle: 'Latest from every corner of ZyniVerse', accent: '#a78bfa' },
@@ -87,7 +95,7 @@ const STATIC_CARDS: Record<string, CardModel[]> = {
     { id: 'watch-order', title: 'Watch Order', subtitle: 'How to watch any series', meta: 'Open on website', href: 'https://zyverse.in/watch-order' },
     { id: 'tracker', title: 'Season Tracker', subtitle: 'Keep up with airing shows', meta: 'Open on website', href: 'https://zyverse.in/seasonal-tracker' },
     { id: 'tierlist', title: 'Tier List', subtitle: 'Rank everything', meta: 'Native', screen: 'Hub', params: { kind: 'tierlist', title: 'Tier Lists' } },
-    { id: 'tv', title: 'TV & Streaming', subtitle: 'Live TV guide', meta: 'Native', screen: 'TVGuide' },
+    { id: 'tv', title: 'TV Schedule', subtitle: 'Channel schedule guide', meta: 'Native', screen: 'TVGuide' },
     { id: 'random', title: 'Surprise Me', subtitle: 'Jump to a random anime', meta: 'Native', screen: 'Hub', params: { kind: 'random', title: 'Surprise Me' } },
   ],
   premium: [
@@ -112,8 +120,8 @@ function toCard(kind: string, raw: any): CardModel {
         ...base(raw?.name, `${raw?.memberCount || 0} members · ${raw?.category || 'Club'}`, raw?.coverImage || raw?.icon),
         body: cleanText(raw?.description),
         badge: raw?.isPrivate ? 'PRIVATE' : 'OPEN',
-        meta: 'Open native communities',
-        screen: 'CommunityHub',
+        meta: 'Open real server clubs',
+        screen: 'Clubs',
       };
     case 'moments':
       return {
@@ -227,61 +235,60 @@ export default function HubScreen() {
   const config = HUBS[kind] || HUBS.community;
   const title: string = route.params?.title || config.title;
 
-  const [cards, setCards] = useState<CardModel[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `hub:${kind}:v1`;
+  const cached = useRef(getScreenCache<CardModel[]>(cacheKey, HUB_CACHE_TTL)).current;
+  const [cards, setCards] = useState<CardModel[]>(cached ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-
-      // "Surprise Me" is an action, not a list: pick a random trending title
-      // and jump straight to its native detail screen.
-      if (kind === 'random') {
-        const list = await api.trending.get(30);
-        if (list.length > 0) {
-          const pick = list[Math.floor(Math.random() * list.length)];
-          navigation.replace('AnimeDetail', { id: pick.id, title: pick.title });
-        } else {
-          setError('Could not find anything to surprise you with.');
-        }
-        setCards([]);
-        return;
-      }
-
-      if (STATIC_CARDS[kind]) {
-        setCards(STATIC_CARDS[kind]);
-        return;
-      }
-
-      const data: any = await api.get(config.endpoint);
-      const list: any[] = Array.isArray(data)
-        ? data
-        : data?.[config.itemsKey] ||
-          data?.items ||
-          data?.results ||
-          data?.data ||
-          [];
-      setCards(list.map((raw) => toCard(kind, raw)));
-    } catch (e: any) {
-      setError(e?.message || 'Could not load this section');
-      setCards([]);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+  const fetchCards = useCallback(async (): Promise<CardModel[]> => {
+    // "Surprise Me" is an action, not a list: always pick a fresh random title.
+    if (kind === 'random') {
+      const list = await api.trending.get(30);
+      if (list.length === 0) throw new Error('Could not find anything to surprise you with.');
+      const pick = list[Math.floor(Math.random() * list.length)];
+      navigation.replace('AnimeDetail', { id: pick.id, title: pick.title });
+      return [];
     }
+
+    if (STATIC_CARDS[kind]) return STATIC_CARDS[kind];
+
+    const data: any = await api.get(config.endpoint);
+    const list: any[] = Array.isArray(data)
+      ? data
+      : data?.[config.itemsKey] || data?.items || data?.results || data?.data || [];
+    return list.map((raw) => toCard(kind, raw));
   }, [config.endpoint, config.itemsKey, kind, navigation]);
 
-  useFocusEffect(
-    useCallback(() => {
-      load();
-    }, [load])
+  const loadCached = useCachedLoader<CardModel[]>(cacheKey, fetchCards, HUB_CACHE_TTL);
+
+  const runLoad = useCallback(
+    async (force = false) => {
+      try {
+        setError(null);
+        if (kind === 'random') {
+          // Never cache an action — revisiting must surprise again.
+          await fetchCards();
+          return;
+        }
+        const { data } = await loadCached(force);
+        setCards(data);
+      } catch (e: any) {
+        setError(e?.message || 'Could not load this section');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [fetchCards, kind, loadCached]
   );
+
+  useFocusEffect(useCallback(() => { void runLoad(); }, [runLoad]));
 
   const onRefresh = () => {
     setRefreshing(true);
-    load();
+    void runLoad(true);
   };
 
   const openCard = (card: CardModel) => {
@@ -294,49 +301,65 @@ export default function HubScreen() {
     }
   };
 
-  const renderCard = ({ item }: { item: CardModel }) => (
-    <TouchableOpacity
-      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
-      onPress={() => openCard(item)}
-      activeOpacity={item.href || item.screen ? 0.85 : 1}
-    >
-      {!!item.image && (
-        <Image source={{ uri: item.image }} style={styles.image} resizeMode="cover" />
-      )}
-      <View style={styles.cardBody}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={2}>
-            {item.title}
-          </Text>
-          {!!item.badge && (
-            <View style={[styles.badge, { backgroundColor: `${config.accent}22` }]}>
-              <Text style={[styles.badgeText, { color: config.accent }]}>{item.badge}</Text>
+  const renderCard = ({ item, index }: { item: CardModel; index: number }) => (
+    <FadeInView delay={Math.min(index, 8) * 28} duration={320} offset={14} from="left">
+      <TouchableOpacity
+        style={styles.card}
+        onPress={() => openCard(item)}
+        activeOpacity={item.href || item.screen ? 0.85 : 1}
+      >
+        <NeonSurface tint={config.accent} style={styles.cardSurface}>
+          {!!item.image && (
+            <Image source={{ uri: item.image }} style={styles.image} resizeMode="cover" />
+          )}
+          <View style={styles.cardBody}>
+            <View style={styles.titleRow}>
+              <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={2}>
+                {item.title}
+              </Text>
+              {!!item.badge && (
+                <View style={[styles.badge, { backgroundColor: alpha(config.accent, 0.16) }]}>
+                  <Text style={[styles.badgeText, { color: config.accent }]}>{item.badge}</Text>
+                </View>
+              )}
             </View>
-          )}
+            {!!item.subtitle && (
+              <Text style={[styles.subtitle, { color: config.accent }]} numberOfLines={1}>
+                {item.subtitle}
+              </Text>
+            )}
+            {!!item.body && (
+              <Text style={[styles.body, { color: colors.textMuted }]} numberOfLines={3}>
+                {item.body}
+              </Text>
+            )}
+            <View style={styles.metaRow}>
+              {!!item.meta && (
+                <Text style={[styles.meta, { color: colors.textDim }]}>{item.meta}</Text>
+              )}
+              {(!!item.href || !!item.screen) && (
+                <Text style={[styles.meta, { color: config.accent }]}>Open →</Text>
+              )}
+            </View>
+          </View>
+        </NeonSurface>
+      </TouchableOpacity>
+    </FadeInView>
+  );
+
+  const listHeader = (
+    <FadeInView delay={40} duration={420} offset={16} from="left" style={styles.heroWrap}>
+      <NeonSurface tint={config.accent} active style={styles.heroPanel}>
+        <View pointerEvents="none" style={[styles.heroEmojiGlow, { backgroundColor: alpha(config.accent, 0.16) }]} />
+        <Text style={styles.heroKicker}>ZY NIVERSE • HUB</Text>
+        <View style={styles.heroRow}>
+          <Text style={styles.heroEmoji}>{config.emoji}</Text>
+          <Text style={[styles.heroTitle, { color: colors.text }]}>{title}</Text>
         </View>
-        {!!item.subtitle && (
-          <Text style={[styles.subtitle, { color: config.accent }]} numberOfLines={1}>
-            {item.subtitle}
-          </Text>
-        )}
-        {!!item.body && (
-          <Text style={[styles.body, { color: colors.textMuted }]} numberOfLines={3}>
-            {item.body}
-          </Text>
-        )}
-        <View style={styles.metaRow}>
-          {!!item.meta && (
-            <Text style={[styles.meta, { color: colors.textDim }]}>{item.meta}</Text>
-          )}
-          {!!item.href && (
-            <Text style={[styles.meta, { color: config.accent }]}>Open →</Text>
-          )}
-          {!!item.screen && (
-            <Text style={[styles.meta, { color: config.accent }]}>Open →</Text>
-          )}
-        </View>
-      </View>
-    </TouchableOpacity>
+        <Text style={[styles.heroSubtitle, { color: colors.textMuted }]}>{config.subtitle}</Text>
+        <View pointerEvents="none" style={[styles.heroSlash, { backgroundColor: alpha(config.accent, 0.9) }]} />
+      </NeonSurface>
+    </FadeInView>
   );
 
   return (
@@ -346,16 +369,18 @@ export default function HubScreen() {
       {loading ? (
         <ActivityIndicator color={config.accent} style={{ marginTop: spacing.xl }} />
       ) : (
-        <FlatList
+        <FlatList {...LIST_PERF}
           data={cards}
           keyExtractor={(item) => item.id}
           contentContainerStyle={{ padding: spacing.md, paddingBottom: insets.bottom + spacing.xxl }}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={config.accent} />
           }
+          ListHeaderComponent={listHeader}
           ListEmptyComponent={
-            <View style={styles.emptyBox}>
+            <NeonSurface tint={neon.rose} style={styles.emptyBox}>
               <Text style={styles.emptyEmoji}>{config.emoji}</Text>
+              <Text style={styles.emptyKicker}>NO PANELS YET</Text>
               <Text style={[styles.empty, { color: colors.text }]}>
                 {error ? 'Could not load this section' : 'Nothing here yet'}
               </Text>
@@ -366,12 +391,12 @@ export default function HubScreen() {
               {!!error && (
                 <TouchableOpacity
                   style={[styles.retryBtn, { backgroundColor: config.accent }]}
-                  onPress={load}
+                  onPress={() => void runLoad(true)}
                 >
-                  <Text style={styles.retryText}>Try Again</Text>
+                  <Text style={styles.retryText}>Try Again →</Text>
                 </TouchableOpacity>
               )}
-            </View>
+            </NeonSurface>
           }
           renderItem={renderCard}
         />
@@ -382,26 +407,80 @@ export default function HubScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  heroWrap: { marginBottom: spacing.md },
+  heroPanel: {
+    padding: space.comfortable,
+    gap: 6,
+  },
+  heroEmojiGlow: {
+    position: 'absolute',
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    top: -46,
+    right: -30,
+  },
+  heroKicker: {
+    color: neon.cyan,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.8,
+  },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  heroEmoji: { fontSize: 28 },
+  heroTitle: { fontSize: 22, fontWeight: '900', flexShrink: 1 },
+  heroSubtitle: { fontSize: 12.5, lineHeight: 18 },
+  heroSlash: {
+    position: 'absolute',
+    top: 14,
+    right: 8,
+    width: 26,
+    height: 2,
+    transform: [{ rotate: `${panel.slash}deg` }],
+  },
   card: {
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
-    overflow: 'hidden',
     marginBottom: spacing.sm,
+  },
+  cardSurface: {
+    borderTopLeftRadius: radius.panel,
+    borderTopRightRadius: panel.notch,
+    borderBottomLeftRadius: panel.notch,
+    borderBottomRightRadius: radius.panel,
   },
   image: { width: '100%', height: 150 },
   cardBody: { padding: spacing.md },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   cardTitle: { flex: 1, fontSize: fontSize.md, fontWeight: '800', lineHeight: 21 },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: borderRadius.full },
-  badgeText: { fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
+  badgeText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
   subtitle: { fontSize: fontSize.xs, fontWeight: '700', marginTop: 3 },
   body: { fontSize: fontSize.sm, lineHeight: 19, marginTop: 6 },
   metaRow: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },
-  meta: { fontSize: 11, fontWeight: '600' },
-  emptyBox: { alignItems: 'center', marginTop: spacing.xxl, paddingHorizontal: spacing.lg },
-  emptyEmoji: { fontSize: 44, marginBottom: spacing.sm },
+  meta: { fontSize: 12, fontWeight: '600' },
+  emptyBox: {
+    alignItems: 'center',
+    marginTop: spacing.xl,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
+    gap: 6,
+  },
+  emptyKicker: {
+    color: neon.rose,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.6,
+  },
+  emptyEmoji: { fontSize: 44 },
   empty: { fontSize: fontSize.md, fontWeight: '800', textAlign: 'center' },
   emptySub: { fontSize: fontSize.sm, textAlign: 'center', marginTop: 6, lineHeight: 19 },
-  retryBtn: { marginTop: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderRadius: borderRadius.full },
-  retryText: { color: '#0a0a0f', fontSize: fontSize.sm, fontWeight: '900' },
+  retryBtn: {
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderTopLeftRadius: 12,
+    borderTopRightRadius: panel.notch,
+    borderBottomLeftRadius: panel.notch,
+    borderBottomRightRadius: 12,
+  },
+  retryText: { color: '#FFFFFF', fontSize: fontSize.sm, fontWeight: '900' },
 });

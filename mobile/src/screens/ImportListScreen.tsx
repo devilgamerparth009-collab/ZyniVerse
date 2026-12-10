@@ -11,6 +11,9 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/ScreenHeader';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
 import { useTheme } from '../hooks/useTheme';
 import { colors, spacing, fontSize, borderRadius } from '../theme';
 import { api, getCurrentUser } from '../services/api';
@@ -240,6 +243,7 @@ export default function ImportListScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <AmbientGlow tint={theme.primary} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader
         title="Import List"
         emoji="📥"
@@ -266,13 +270,17 @@ export default function ImportListScreen() {
             { key: 'anilist' as const, label: 'AniList', icon: '🌸' },
             { key: 'mal' as const, label: 'MyAnimeList', icon: '📄' },
           ]).map((option) => (
-            <TouchableOpacity
+            <NeonSurface
               key={option.key}
+              tint={theme.primary}
+              active={mode === option.key}
               style={[
                 styles.modeChip,
                 mode === option.key && styles.modeChipActive,
                 { borderColor: mode === option.key ? theme.primary : theme.border },
               ]}
+            >
+            <TouchableOpacity
               onPress={() => {
                 setMode(option.key);
                 setSummary(null);
@@ -283,10 +291,11 @@ export default function ImportListScreen() {
                 {option.icon} {option.label}
               </Text>
             </TouchableOpacity>
+            </NeonSurface>
           ))}
         </View>
 
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <NeonSurface tint={theme.primary} active style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           {mode === 'anilist' ? (
             <>
               <Text style={[styles.label, { color: theme.text }]}>Public AniList username</Text>
@@ -319,7 +328,7 @@ export default function ImportListScreen() {
               </Text>
             </>
           )}
-        </View>
+        </NeonSurface>
 
         <TouchableOpacity
           style={[styles.importButton, { backgroundColor: theme.primary, opacity: busy || loggedIn === false ? 0.55 : 1 }]}
@@ -327,7 +336,7 @@ export default function ImportListScreen() {
           disabled={busy || loggedIn === false}
         >
           {busy ? (
-            <ActivityIndicator color="#0a0a0f" />
+            <ActivityIndicator color="#FFFFFF" />
           ) : (
             <Text style={styles.importButtonText}>Import my list</Text>
           )}
@@ -396,7 +405,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     alignItems: 'center',
   },
-  importButtonText: { color: '#0a0a0f', fontWeight: '900', fontSize: fontSize.md },
+  importButtonText: { color: '#FFFFFF', fontWeight: '900', fontSize: fontSize.md },
   error: { fontSize: fontSize.sm, marginTop: spacing.md, textAlign: 'center' },
   summaryTitle: { fontSize: fontSize.md, fontWeight: '800' },
   summaryText: { fontSize: fontSize.sm, marginTop: 4 },

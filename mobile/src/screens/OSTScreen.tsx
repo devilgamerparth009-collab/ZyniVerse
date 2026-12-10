@@ -21,6 +21,8 @@ import FadeInView from '../components/FadeInView';
 import PressableScale from '../components/PressableScale';
 import ErrorView from '../components/ErrorView';
 import { spacing, fontSize, borderRadius } from '../theme';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 
 const TYPES = [
   { key: '', label: 'All' },
@@ -108,6 +110,7 @@ export default function OSTScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.75} />
       <ScreenHeader
         title="OP & ED Vault"
         emoji="🎧"
@@ -120,7 +123,7 @@ export default function OSTScreen() {
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.searchWrap}>
+        <NeonSurface tint={tint} style={styles.searchWrap}>
           <TextInput
             value={query}
             onChangeText={setQuery}
@@ -133,7 +136,7 @@ export default function OSTScreen() {
             autoCorrect={false}
             returnKeyType="search"
           />
-        </View>
+        </NeonSurface>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
           {TYPES.map((t) => {
@@ -189,7 +192,7 @@ export default function OSTScreen() {
               return (
                 <FadeInView key={item.id} delay={Math.min(i * 30, 400)} offset={8}>
                   <PressableScale onPress={() => play(item)}>
-                    <View style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                    <NeonSurface tint={tint} style={styles.row}>
                       <View style={[styles.typeBadge, { backgroundColor: `${c}22`, borderColor: c }]}>
                         <Text style={[styles.typeText, { color: c }]}>{item.type}</Text>
                       </View>
@@ -211,7 +214,7 @@ export default function OSTScreen() {
                           <Text style={[styles.playIcon, { color: c }]}>▶</Text>
                         </View>
                       )}
-                    </View>
+                    </NeonSurface>
                   </PressableScale>
                 </FadeInView>
               );
@@ -260,7 +263,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   chipText: {
-    fontSize: 11,
+    fontSize: 12,
   },
   center: {
     paddingVertical: spacing.xl,
@@ -274,15 +277,13 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm,
   },
   count: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
     marginBottom: spacing.sm,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
     padding: spacing.sm + 2,
     marginBottom: spacing.sm,
   },
@@ -296,7 +297,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   typeText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0.5,
   },
@@ -305,11 +306,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   anime: {
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 2,
   },
   year: {
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 1,
   },
   playBtn: {

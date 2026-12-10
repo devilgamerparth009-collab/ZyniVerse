@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -25,6 +26,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorView from '../components/ErrorView';
 import FadeInView from '../components/FadeInView';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { SocialAvatar, UserName } from '../components/social/SocialBits';
 
 export default function ThreadDetailScreen() {
@@ -108,24 +110,25 @@ export default function ThreadDetailScreen() {
 
   const renderPost = ({ item, index }: { item: ForumPost; index: number }) => (
     <FadeInView
-      style={styles.postCard}
       delay={Math.min(index * 40, 320)}
       offset={12}
       duration={340}
     >
-      <View style={styles.postHeader}>
-        <SocialAvatar uri={item.user?.avatar} name={item.user?.username || 'unknown'} size={34} />
-        <View style={{ flex: 1, marginLeft: spacing.sm }}>
-          <UserName name={item.user?.username || 'unknown'} prefix="@" style={styles.postAuthor} />
-          <Text style={styles.postTime}>
-            {timeAgo(item.createdAt)} · #{index + 1}
-          </Text>
+      <NeonSurface tint={primaryAccent} style={styles.postCard}>
+        <View style={styles.postHeader}>
+          <SocialAvatar uri={item.user?.avatar} name={item.user?.username || 'unknown'} size={34} />
+          <View style={{ flex: 1, marginLeft: spacing.sm }}>
+            <UserName name={item.user?.username || 'unknown'} prefix="@" style={styles.postAuthor} />
+            <Text style={styles.postTime}>
+              {timeAgo(item.createdAt)} · #{index + 1}
+            </Text>
+          </View>
         </View>
-      </View>
-      <Text style={styles.postContent}>{stripMarkdown(item.content)}</Text>
-      {item.user?.signature ? (
-        <Text style={styles.signature}>{item.user.signature}</Text>
-      ) : null}
+        <Text style={styles.postContent}>{stripMarkdown(item.content)}</Text>
+        {item.user?.signature ? (
+          <Text style={styles.signature}>{item.user.signature}</Text>
+        ) : null}
+      </NeonSurface>
     </FadeInView>
   );
 
@@ -137,7 +140,7 @@ export default function ThreadDetailScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={insets.top + 40}
     >
-      <FlatList
+      <FlatList {...LIST_PERF}
         data={posts}
         keyExtractor={(item) => item.id}
         renderItem={renderPost}
@@ -153,34 +156,40 @@ export default function ThreadDetailScreen() {
         ListHeaderComponent={
           <View style={styles.threadHeader}>
             <FadeInView delay={0}>
-              <Text style={styles.category}>{thread.category?.name || 'General'}</Text>
-              <Text style={styles.title}>{stripMarkdown(thread.title)}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.xs, flexWrap: 'wrap' }}>
-                <Text style={styles.threadMeta}>by </Text>
-                <UserName name={thread.user?.username || 'unknown'} prefix="@" style={styles.threadMeta} />
-                <Text style={styles.threadMeta}>· {timeAgo(thread.createdAt)} · {thread._count?.posts ?? total} posts</Text>
-              </View>
+              <NeonSurface tint={primaryAccent} active style={styles.threadHero}>
+                <Text style={styles.category}>{thread.category?.name || 'General'}</Text>
+                <Text style={styles.title}>{stripMarkdown(thread.title)}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.xs, flexWrap: 'wrap' }}>
+                  <Text style={styles.threadMeta}>by </Text>
+                  <UserName name={thread.user?.username || 'unknown'} prefix="@" style={styles.threadMeta} />
+                  <Text style={styles.threadMeta}>· {timeAgo(thread.createdAt)} · {thread._count?.posts ?? total} posts</Text>
+                </View>
+              </NeonSurface>
             </FadeInView>
             {thread.animeTitle ? (
               <FadeInView delay={60}>
-                <TouchableOpacity
-                  style={styles.animeLink}
-                  onPress={() =>
-                    navigation.navigate('AnimeDetail', {
-                      id: thread.animeId,
-                      title: thread.animeTitle,
-                    })
-                  }
-                >
-                  <Text style={styles.animeLinkText} numberOfLines={1}>
-                    About {thread.animeTitle} →
-                  </Text>
-                </TouchableOpacity>
+                <NeonSurface tint={primaryAccent} style={styles.animeLink}>
+                  <TouchableOpacity
+                    style={styles.animeLinkPress}
+                    onPress={() =>
+                      navigation.navigate('AnimeDetail', {
+                        id: thread.animeId,
+                        title: thread.animeTitle,
+                      })
+                    }
+                  >
+                    <Text style={styles.animeLinkText} numberOfLines={1}>
+                      About {thread.animeTitle} →
+                    </Text>
+                  </TouchableOpacity>
+                </NeonSurface>
               </FadeInView>
             ) : null}
             {thread.content ? (
-              <FadeInView delay={110} style={styles.opCard}>
-                <Text style={styles.postContent}>{stripMarkdown(thread.content)}</Text>
+              <FadeInView delay={110}>
+                <NeonSurface tint={primaryAccent} style={styles.opCard}>
+                  <Text style={styles.postContent}>{stripMarkdown(thread.content)}</Text>
+                </NeonSurface>
               </FadeInView>
             ) : null}
             <FadeInView delay={160}>
@@ -202,7 +211,10 @@ export default function ThreadDetailScreen() {
         }
       />
 
-      <View style={[styles.replyBar, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
+      <NeonSurface
+        tint={primaryAccent}
+        style={[styles.replyBar, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}
+      >
         {thread.isLocked ? (
           <Text style={styles.lockedText}>🔒 This thread is locked.</Text>
         ) : (
@@ -226,14 +238,14 @@ export default function ThreadDetailScreen() {
               disabled={posting}
             >
               {posting ? (
-                <ActivityIndicator size="small" color="#0a0a0f" />
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
                 <Text style={styles.sendText}>Send</Text>
               )}
             </TouchableOpacity>
           </>
         )}
-      </View>
+      </NeonSurface>
       </KeyboardAvoidingView>
     </View>
   );
@@ -246,6 +258,10 @@ const styles = themed(() => ({
   },
   threadHeader: {
     marginBottom: spacing.md,
+  },
+  threadHero: {
+    padding: spacing.md,
+    marginBottom: spacing.sm,
   },
   category: {
     color: colors.primary,
@@ -268,11 +284,9 @@ const styles = themed(() => ({
   },
   animeLink: {
     marginTop: spacing.sm,
+  },
+  animeLinkPress: {
     padding: spacing.sm,
-    borderRadius: borderRadius.md,
-    backgroundColor: 'rgba(192,132,252,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(192,132,252,0.3)',
   },
   animeLinkText: {
     color: colors.primary,
@@ -282,10 +296,6 @@ const styles = themed(() => ({
   opCard: {
     marginTop: spacing.md,
     padding: spacing.md,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 0.5,
-    borderColor: colors.border,
   },
   repliesTitle: {
     color: colors.text,
@@ -295,10 +305,6 @@ const styles = themed(() => ({
   },
   postCard: {
     padding: spacing.md,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 0.5,
-    borderColor: colors.border,
     marginBottom: spacing.sm,
   },
   postHeader: {
@@ -332,7 +338,7 @@ const styles = themed(() => ({
   },
   postTime: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 1,
   },
   postContent: {
@@ -342,7 +348,7 @@ const styles = themed(() => ({
   },
   signature: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: spacing.sm,
     fontStyle: 'italic',
     borderTopWidth: 0.5,
@@ -362,9 +368,6 @@ const styles = themed(() => ({
     alignItems: 'flex-end',
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
-    borderTopWidth: 0.5,
-    borderTopColor: colors.border,
-    backgroundColor: colors.background,
     gap: spacing.sm,
   },
   replyInput: {
@@ -389,7 +392,7 @@ const styles = themed(() => ({
     justifyContent: 'center',
   },
   sendText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontSize: fontSize.sm,
     fontWeight: '800',
   },

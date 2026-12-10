@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   Alert,
   DeviceEventEmitter,
@@ -19,6 +20,9 @@ import { useSocialAuth } from '../hooks/useSocialAuth';
 import { useTheme } from '../hooks/useTheme';
 import { spacing, fontSize, borderRadius } from '../theme';
 import { api, ChatMessage } from '../services/api';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
 
 const POLL_MS = 6000;
 const REACTIONS = ['👍', '❤️', '🔥', '😂', '😮'];
@@ -257,15 +261,17 @@ export default function ChatScreen() {
     const mineReactions = item.myReactions || [];
     const canDelete = mine && !item.isDeleted;
     return (
-      <View style={[styles.bubbleRow, mine ? styles.bubbleRowMine : styles.bubbleRowOther]}>
-        <View
-          style={[
-            styles.bubble,
-            mine
-              ? { backgroundColor: colors.primary, borderBottomRightRadius: 4 }
-              : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderBottomLeftRadius: 4 },
-          ]}
-        >
+      <FadeInView delay={30} offset={8}>
+        <View style={[styles.bubbleRow, mine ? styles.bubbleRowMine : styles.bubbleRowOther]}>
+          <NeonSurface
+            tint={mine ? colors.primary : colors.textMuted}
+            style={[
+              styles.bubble,
+              mine
+                ? { backgroundColor: colors.primary, borderBottomRightRadius: 4 }
+                : { borderBottomLeftRadius: 4 },
+            ]}
+          >
           {!mine && (
             <Text style={[styles.sender, { color: colors.primary }]}>{item.sender?.username}</Text>
           )}
@@ -275,7 +281,7 @@ export default function ChatScreen() {
           <Text
             style={[
               styles.bubbleTime,
-              { color: mine ? 'rgba(10,10,15,0.6)' : colors.textDim },
+              { color: mine ? 'rgba(255,255,255,0.75)' : colors.textDim },
             ]}
           >
             {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -333,9 +339,10 @@ export default function ChatScreen() {
                 </TouchableOpacity>
               ))}
             </View>
-          )}
+            )}
+          </NeonSurface>
         </View>
-      </View>
+      </FadeInView>
     );
   };
 
@@ -362,12 +369,13 @@ export default function ChatScreen() {
       style={[styles.container, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <AmbientGlow tint={colors.primary} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader title={title} emoji="💬" subtitle="Direct message" />
 
       {loading ? (
         <LoadingBlock label="Loading messages…" />
       ) : (
-        <FlatList
+        <FlatList {...LIST_PERF}
           ref={listRef}
           data={messages}
           keyExtractor={(m) => m.id}
@@ -383,22 +391,16 @@ export default function ChatScreen() {
       )}
 
       {!!remoteTyping && (
-        <View style={[styles.typingBubble, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <NeonSurface tint={colors.primary} style={styles.typingBubble}>
           <Text style={[styles.typingText, { color: colors.textMuted }]}>{remoteTyping} is typing...</Text>
-        </View>
+        </NeonSurface>
       )}
 
       {!!error && <Text style={[styles.error, { color: colors.error }]}>{error}</Text>}
 
-      <View
-        style={[
-          styles.composer,
-          {
-            paddingBottom: insets.bottom + spacing.sm,
-            backgroundColor: colors.surface,
-            borderTopColor: colors.border,
-          },
-        ]}
+      <NeonSurface
+        tint={colors.primary}
+        style={[styles.composer, { paddingBottom: insets.bottom + spacing.sm }]}
       >
         <TextInput
           value={draft}
@@ -421,7 +423,7 @@ export default function ChatScreen() {
         >
           {sending ? <Text style={styles.sendText}>…</Text> : <Text style={styles.sendText}>➤</Text>}
         </TouchableOpacity>
-      </View>
+      </NeonSurface>
     </KeyboardAvoidingView>
   );
 }
@@ -433,22 +435,21 @@ const styles = StyleSheet.create({
   bubbleRowOther: { justifyContent: 'flex-start' },
   bubble: {
     maxWidth: '82%',
-    borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  sender: { fontSize: 10, fontWeight: '800', marginBottom: 2 },
+  sender: { fontSize: 12, fontWeight: '800', marginBottom: 2 },
   bubbleText: { fontSize: fontSize.sm, lineHeight: 19 },
-  bubbleTime: { fontSize: 9, marginTop: 3, alignSelf: 'flex-end' },
+  bubbleTime: { fontSize: 11, marginTop: 3, alignSelf: 'flex-end' },
   reactionSummary: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6 },
   reactionChip: { flexDirection: 'row', alignItems: 'center', gap: 2, borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 6, paddingVertical: 2 },
   reactionEmoji: { fontSize: 12 },
-  reactionCount: { fontSize: 9, fontWeight: '800' },
+  reactionCount: { fontSize: 11, fontWeight: '800' },
   messageActions: { flexDirection: 'row', gap: 12, marginTop: 6 },
-  actionText: { fontSize: 10, fontWeight: '800' },
+  actionText: { fontSize: 12, fontWeight: '800' },
   reactionPicker: { flexDirection: 'row', gap: 4, borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 6, paddingVertical: 4, marginTop: 6, alignSelf: 'flex-start' },
   pickerEmoji: { fontSize: 18 },
-  typingBubble: { alignSelf: 'flex-start', marginHorizontal: spacing.md, marginBottom: 4, borderWidth: 1, borderRadius: borderRadius.lg, paddingHorizontal: spacing.md, paddingVertical: 6 },
+  typingBubble: { alignSelf: 'flex-start', marginHorizontal: spacing.md, marginBottom: 4, paddingHorizontal: spacing.md, paddingVertical: 6 },
   typingText: { fontSize: fontSize.xs, fontStyle: 'italic' },
   empty: { textAlign: 'center', marginTop: spacing.xl, fontSize: fontSize.sm },
   error: { fontSize: fontSize.xs, textAlign: 'center', paddingBottom: 4 },
@@ -458,7 +459,6 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
-    borderTopWidth: 0.5,
   },
   input: {
     flex: 1,
@@ -475,5 +475,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendText: { fontSize: 18, color: '#0a0a0f', fontWeight: '900' },
+  sendText: { fontSize: 18, color: '#FFFFFF', fontWeight: '900' },
 });

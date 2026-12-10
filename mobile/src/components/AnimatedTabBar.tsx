@@ -16,6 +16,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { alpha, panel } from '../theme/cinematic';
 
 export interface AnimatedTabItem<T extends string = string> {
   key: T;
@@ -188,7 +189,9 @@ export default function AnimatedTabBar<T extends string>({
           { backgroundColor: tint, opacity: rects[active] ? 1 : 0 },
           pillStyle,
         ]}
-      />
+      >
+        <View style={[styles.pillSlash, { backgroundColor: alpha('#05060d', 0.18) }]} />
+      </Animated.View>
       {tabs.map((item) => (
         <TabButton
           key={item.key}
@@ -235,12 +238,26 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     top: 0,
-    borderRadius: 9999,
+    borderTopLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    borderTopRightRadius: panel.notch,
+    borderBottomLeftRadius: panel.notch,
+    borderLeftWidth: panel.spine,
+    borderLeftColor: '#ffffff',
     shadowColor: '#000',
     shadowOpacity: 0.28,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
     elevation: 4,
+    overflow: 'hidden',
+  },
+  pillSlash: {
+    position: 'absolute',
+    right: 8,
+    top: 5,
+    width: 26,
+    height: 2,
+    transform: [{ rotate: `${panel.slash}deg` }],
   },
   equalTab: {
     flex: 1,

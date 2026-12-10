@@ -17,6 +17,8 @@ import { api } from '../services/api';
 import { LiveDubEntry, LiveDubSource } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import PressableScale from '../components/PressableScale';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import FadeInView from '../components/FadeInView';
 import { spacing, borderRadius } from '../theme';
 import { timeAgo, cleanText } from '../utils/helpers';
@@ -169,9 +171,10 @@ export default function LiveDubsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#fbbf24" intensity={0.7} />
       <ScreenHeader
-        title="Fresh Dub Drops"
-        subtitle={fetchedAt ? `${total} official drops · ${timeAgo(fetchedAt)}` : 'Live Hindi, Tamil & Telugu drops'}
+        title="Latest Dub Updates"
+        subtitle={fetchedAt ? `${total} official updates · ${timeAgo(fetchedAt)}` : 'Hindi, Tamil & Telugu dub updates'}
         emoji="🎙️"
       />
 
@@ -190,7 +193,7 @@ export default function LiveDubsScreen() {
         }
       >
         <FadeInView delay={40}>
-          <View style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <NeonSurface tint={tint} active style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={[styles.heroGlow, { backgroundColor: `${tint}22` }]} />
             <Text style={styles.heroEmoji}>📡</Text>
             <View style={{ flex: 1 }}>
@@ -199,7 +202,7 @@ export default function LiveDubsScreen() {
                 New Hindi, Tamil and Telugu episodes as soon as they are announced.
               </Text>
             </View>
-          </View>
+          </NeonSurface>
         </FadeInView>
 
         {/* Stats */}
@@ -276,8 +279,9 @@ export default function LiveDubsScreen() {
               const ep = episodeNumber(entry.title);
               return (
                 <FadeInView key={`${entry.videoId}-${i}`} delay={80 + Math.min(i, 8) * 30} offset={12}>
+                  <NeonSurface tint={color} style={styles.card}>
                   <PressableScale
-                    style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                    style={{ backgroundColor: 'transparent', borderWidth: 0, padding: 0 }}
                     onPress={() => openEntry(entry)}
                   >
                     <Thumb entry={entry} color={color} />
@@ -301,6 +305,7 @@ export default function LiveDubsScreen() {
                       </View>
                     </View>
                   </PressableScale>
+                  </NeonSurface>
                 </FadeInView>
               );
             })}
@@ -330,7 +335,7 @@ const styles = StyleSheet.create({
   statsRow: { flexDirection: 'row', gap: 10, paddingHorizontal: spacing.md, marginTop: spacing.md },
   statBox: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: borderRadius.md, borderWidth: 1 },
   statValue: { fontSize: 18, fontWeight: '900' },
-  statLabel: { fontSize: 10, fontWeight: '700', marginTop: 1 },
+  statLabel: { fontSize: 12, fontWeight: '700', marginTop: 1 },
   chipRow: { paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: 8 },
   chip: {
     flexDirection: 'row',
@@ -343,7 +348,7 @@ const styles = StyleSheet.create({
   },
   chipText: { fontSize: 12 },
   countPill: { paddingHorizontal: 5, paddingVertical: 1, borderRadius: 6 },
-  countText: { fontSize: 9, fontWeight: '900' },
+  countText: { fontSize: 11, fontWeight: '900' },
   langChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: borderRadius.full, borderWidth: 1 },
   list: { padding: spacing.md, gap: 12 },
   card: {
@@ -358,7 +363,7 @@ const styles = StyleSheet.create({
     height: 80,
     borderRadius: borderRadius.md,
     overflow: 'hidden',
-    backgroundColor: '#0a0b12',
+    backgroundColor: '#EEF1F8',
     position: 'relative',
   },
   thumb: { width: '100%', height: '100%' },
@@ -374,17 +379,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playIcon: { color: '#fff', fontSize: 10, marginLeft: 1 },
+  playIcon: { color: '#fff', fontSize: 12, marginLeft: 1 },
   langBadge: { position: 'absolute', bottom: 5, right: 5, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-  langBadgeText: { color: '#0b0b10', fontSize: 9, fontWeight: '900' },
+  langBadgeText: { color: '#0b0b10', fontSize: 11, fontWeight: '900' },
   cardTitle: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
   epPill: { paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, borderWidth: 1 },
-  epText: { fontSize: 9, fontWeight: '900' },
-  sourceText: { fontSize: 11, flex: 1 },
+  epText: { fontSize: 11, fontWeight: '900' },
+  sourceText: { fontSize: 12, flex: 1 },
   bottomRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
-  timeText: { fontSize: 10 },
-  watchAction: { fontSize: 11, fontWeight: '800' },
+  timeText: { fontSize: 12 },
+  watchAction: { fontSize: 12, fontWeight: '800' },
   center: { alignItems: 'center', justifyContent: 'center', padding: 40, gap: 8 },
   centerText: { fontSize: 12, textAlign: 'center', lineHeight: 18 },
   emptyTitle: { fontSize: 16, fontWeight: '800', marginTop: 6 },

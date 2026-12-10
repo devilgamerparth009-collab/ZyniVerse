@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -20,6 +21,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorView from '../components/ErrorView';
 import FadeInView from '../components/FadeInView';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 
 export default function RecommendationsScreen() {
   const insets = useSafeAreaInsets();
@@ -143,7 +145,7 @@ export default function RecommendationsScreen() {
     () => (
       <View>
         <FadeInView delay={0}>
-          <View style={styles.intro}>
+          <NeonSurface tint={themeColors.primary || '#a855f7'} active style={styles.intro}>
             <Text style={styles.heading}>For You</Text>
             <Text style={styles.subheading}>
               {usingPersonal
@@ -152,7 +154,7 @@ export default function RecommendationsScreen() {
                   ? 'Picked from your selected genres'
                   : 'Choose a genre to get started'}
             </Text>
-          </View>
+          </NeonSurface>
         </FadeInView>
 
         <FadeInView delay={60} style={styles.actionsRow}>
@@ -181,13 +183,16 @@ export default function RecommendationsScreen() {
             {genres.map((genre) => {
               const active = selected.includes(genre);
               return (
-                <TouchableOpacity
+                <NeonSurface
                   key={genre}
+                  tint={themeColors.primary || '#a855f7'}
+                  active={active}
                   style={[styles.genreChip, active && styles.genreChipActive]}
-                  onPress={() => toggleGenre(genre)}
                 >
+                <TouchableOpacity onPress={() => toggleGenre(genre)}>
                   <Text style={[styles.genreText, active && styles.genreTextActive]}>{genre}</Text>
                 </TouchableOpacity>
+                </NeonSurface>
               );
             })}
           </ScrollView>
@@ -206,7 +211,7 @@ export default function RecommendationsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: themeColors.background }}>
       <AmbientGlow tint={themeColors.primary || '#a855f7'} tintAlt="#22d3ee" intensity={0.7} />
-      <FlatList
+      <FlatList {...LIST_PERF}
       data={items}
       keyExtractor={(item) => String(item.id)}
       numColumns={2}
@@ -321,7 +326,7 @@ const styles = themed(() => ({
     fontWeight: '600',
   },
   genreTextActive: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
   },
   column: {
@@ -355,7 +360,7 @@ const styles = themed(() => ({
     borderRadius: borderRadius.md,
   },
   emptyButtonText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: fontSize.sm,
   },

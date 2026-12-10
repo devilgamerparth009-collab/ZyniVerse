@@ -23,6 +23,10 @@ const PERMISSIONS_TO_REMOVE = [
   'android.permission.SYSTEM_ALERT_WINDOW',
   'android.permission.READ_EXTERNAL_STORAGE',
   'android.permission.WRITE_EXTERNAL_STORAGE',
+  // Not used; notifications are not configured with Firebase in this build.
+  'android.permission.POST_NOTIFICATIONS',
+  'android.permission.WAKE_LOCK',
+  'com.google.android.c2dm.permission.RECEIVE',
 ];
 
 /**
@@ -35,6 +39,10 @@ const PERMISSIONS_TO_ADD = [
   'android.permission.RECORD_AUDIO',
   'android.permission.MODIFY_AUDIO_SETTINGS',
   'android.permission.CAMERA',
+  // Vibe live map is explicitly opted into by the user; the WebView asks for
+  // fine location only when "Share live location" is tapped.
+  'android.permission.ACCESS_COARSE_LOCATION',
+  'android.permission.ACCESS_FINE_LOCATION',
 ];
 
 /**
@@ -87,6 +95,15 @@ module.exports = function withZyniManifest(config) {
         return !name || !FIREBASE_MARKERS.some((marker) => name.startsWith(marker));
       });
     });
+
+    // Harden app backup surface: no adb backup of app data.
+    const app = Array.isArray(manifestRoot.application) ? manifestRoot.application[0] : null;
+    if (app) {
+      app.$ = app.$ || {};
+      app.$['android:allowBackup'] = 'false';
+      delete app.$['android:fullBackupContent'];
+      delete app.$['android:dataExtractionRules'];
+    }
 
     return configProps;
   });

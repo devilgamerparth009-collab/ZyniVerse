@@ -19,6 +19,8 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import { api } from '../services/api';
 import ScreenHeader from '../components/ScreenHeader';
 import FadeInView from '../components/FadeInView';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import PressableScale from '../components/PressableScale';
 import Celebration from '../components/Celebration';
 import ErrorView from '../components/ErrorView';
@@ -124,6 +126,7 @@ export default function GamesScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader title={meta.title} emoji={meta.emoji} subtitle={meta.tagline} accent={tint} />
       <Celebration trigger={burst} count={22} />
 
@@ -163,7 +166,7 @@ export default function GamesScreen() {
 
             {/* Puzzle card */}
             <FadeInView delay={20}>
-              <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <NeonSurface tint={tint} active style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 {mode === 'plot' && (
                   <>
                     <Text style={[styles.kicker, { color: tint }]}>📖 THE PLOT</Text>
@@ -225,7 +228,7 @@ export default function GamesScreen() {
                 <Text style={[styles.hintText, { color: colors.textMuted }]}>
                   {mode === 'plot' ? game?.genres?.join(', ') : game?.hint}
                 </Text>
-              </View>
+              </NeonSurface>
             </FadeInView>
 
             {/* Guess input */}
@@ -264,7 +267,8 @@ export default function GamesScreen() {
               <View style={styles.hintList}>
                 {hints.map((h, i) => (
                   <FadeInView key={`${i}-${h}`} delay={i * 60} offset={8}>
-                    <View
+                    <NeonSurface
+                      tint={won ? '#22c55e' : tint}
                       style={[
                         styles.hintBubble,
                         {
@@ -274,7 +278,7 @@ export default function GamesScreen() {
                       ]}
                     >
                       <Text style={[styles.hintBubbleText, { color: colors.text }]}>{h}</Text>
-                    </View>
+                    </NeonSurface>
                   </FadeInView>
                 ))}
               </View>
@@ -379,7 +383,7 @@ const styles = StyleSheet.create({
   },
   attemptText: {
     marginLeft: 'auto',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   card: {
@@ -412,7 +416,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   chipText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
   },
   silhouetteWrap: {
@@ -442,7 +446,7 @@ const styles = StyleSheet.create({
   },
   peekText: {
     color: '#ffffff',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
   ostVisual: {
@@ -474,7 +478,7 @@ const styles = StyleSheet.create({
     marginVertical: spacing.md,
   },
   hintLabel: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1.4,
     marginBottom: 3,
@@ -503,7 +507,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   guessBtnText: {
-    color: '#08090f',
+    color: '#FFFFFF',
     fontSize: fontSize.sm,
     fontWeight: '900',
   },
@@ -547,7 +551,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   primaryBtnText: {
-    color: '#08090f',
+    color: '#FFFFFF',
     fontSize: fontSize.sm,
     fontWeight: '900',
   },
@@ -576,11 +580,11 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   modeChipText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   footerNote: {
-    fontSize: 11,
+    fontSize: 12,
     textAlign: 'center',
     marginTop: spacing.md,
   },

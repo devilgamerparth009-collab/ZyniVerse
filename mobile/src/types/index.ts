@@ -616,6 +616,11 @@ export interface ProfileResponse {
   user: ProfileUser;
   stats: ProfileStats;
   topAnime: { mediaId: number; score: number | null; title: string | null; cover: string | null }[];
+  topCharacters?: ProfileCharacter[];
+  vibeCards?: ProfileVibeCard[];
+  mangaEntries?: ProfileMangaEntry[];
+  savedPosts?: ProfileSavedPost[];
+  likedReels?: ProfileLikedReel[];
 }
 
 export interface ForumCategory {
@@ -783,6 +788,69 @@ export interface NewsItem {
   type: string;
   publishedAt: string;
   tags: string[];
+}
+
+export interface PostCommentAuthor {
+  id: string;
+  username: string;
+  avatar?: string | null;
+}
+
+export interface PostComment {
+  id: string;
+  content: string;
+  createdAt: string;
+  author?: PostCommentAuthor | null;
+}
+
+export interface PostCommentsResponse {
+  comments: PostComment[];
+}
+
+export type TheatricalReleaseStatus = 'released' | 'upcoming' | 'limited';
+
+export interface TheatricalRelease {
+  id: string;
+  mal_id: number;
+  title: string;
+  displayTitle: string;
+  image: string;
+  synopsis: string;
+  genres: string[];
+  releaseDate: string;
+  releaseYear: number;
+  distributor: string;
+  languages: string[];
+  boxOfficeIndia?: string;
+  boxOfficeWorldwide?: string;
+  boxOfficeSource?: string;
+  budget?: string;
+  rating: string;
+  screenCount?: number;
+  status: TheatricalReleaseStatus;
+  imdbUrl?: string;
+  wikipediaUrl?: string;
+  posterUrl?: string;
+  trailerUrl?: string;
+  reviewScore?: number;
+  reviewCount?: number;
+  malUrl?: string;
+}
+
+export interface TheatricalStats {
+  totalReleases?: number;
+  releasedInIndia?: number;
+  upcomingReleases?: number;
+  topBoxOffice?: TheatricalRelease[];
+  distributors?: string[];
+  lastUpdated?: string;
+  [key: string]: unknown;
+}
+
+export interface TheatricalReleasesResponse {
+  releases: TheatricalRelease[];
+  stats: TheatricalStats;
+  total: number;
 }
 
 export interface PollOption {
@@ -1167,5 +1235,322 @@ export interface DubOverviewResponse {
   genres: DubGenreStat[];
   updatedAt: string | null;
   schedule: { days: string[]; endpoint: string };
+}
+
+/* ------------------------------------------------------------------ */
+/* Fanzai-style social surfaces                                        */
+/* ------------------------------------------------------------------ */
+
+export interface ConventionItem {
+  id: string;
+  name: string;
+  shortName?: string | null;
+  slug?: string;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  venue?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  status?: 'upcoming' | 'ongoing' | 'past' | 'cancelled' | string;
+  image?: string | null;
+  website?: string | null;
+  ticketUrl?: string | null;
+  description?: string | null;
+  estimatedAttendance?: number | null;
+  organizers?: string[];
+  tags?: string[];
+  source?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ConventionsResponse {
+  conventions: ConventionItem[];
+  total?: number;
+}
+
+export interface ClubUser {
+  id: string;
+  username: string;
+  avatar?: string | null;
+}
+
+export interface ClubSummary {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  icon?: string | null;
+  coverImage?: string | null;
+  category?: string;
+  isPrivate?: boolean;
+  memberCount?: number;
+  owner?: ClubUser | null;
+  ownerId?: string;
+  _count?: { members?: number; posts?: number; reels?: number; polls?: number; joinRequests?: number };
+}
+
+export interface ClubsResponse {
+  clubs: ClubSummary[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface ClubMember {
+  id: string;
+  role: string;
+  joinedAt: string;
+  user: ClubUser;
+}
+
+export interface ClubFeedPost {
+  id: string;
+  title?: string | null;
+  content: string;
+  image?: string | null;
+  isPinned?: boolean;
+  createdAt: string;
+  user?: ClubUser | null;
+  _count?: { comments?: number };
+}
+
+export interface ClubFeedReel {
+  id: string;
+  videoUrl: string;
+  thumbnailUrl?: string | null;
+  caption?: string | null;
+  createdAt: string;
+  user?: ClubUser | null;
+  _count?: { likes?: number };
+}
+
+export interface ClubPollOption {
+  id: string;
+  text?: string;
+  label?: string;
+  _count?: { votes?: number };
+}
+
+export interface ClubPoll {
+  id: string;
+  question?: string;
+  title?: string;
+  createdAt: string;
+  options: ClubPollOption[];
+  createdBy?: ClubUser | null;
+}
+
+export interface ClubEvent {
+  id: string;
+  title: string;
+  description?: string | null;
+  startTime: string;
+  location?: string | null;
+  members?: { user: ClubUser }[];
+}
+
+export interface ClubDetail extends ClubSummary {
+  rules?: string | null;
+  members: ClubMember[];
+  posts: ClubFeedPost[];
+  reels: ClubFeedReel[];
+  polls: ClubPoll[];
+  events: ClubEvent[];
+  watchParties?: WatchParty[];
+}
+
+export interface ClubDetailResponse {
+  club: ClubDetail;
+}
+
+export interface VibeAreaTitle {
+  mediaId: number;
+  title: string;
+  image?: string | null;
+  fans: number;
+}
+
+export interface VibeAreaGroup {
+  area: string;
+  city: string;
+  state: string;
+  fans: number;
+  titles: number;
+}
+
+export interface VibeNearbyResponse {
+  generatedAt: string;
+  scope: { area: string | null; city: string | null; state: string | null };
+  pulse: { fans: number; titles: number; areas: number };
+  nowWatching: VibeAreaTitle[];
+  areas: VibeAreaGroup[];
+}
+
+export interface VibeLeaderboardRow {
+  state: string;
+  fans: number;
+  titles: number;
+  areas: number;
+}
+
+export interface VibeLeaderboardResponse {
+  generatedAt: string;
+  states: VibeLeaderboardRow[];
+}
+
+export interface VibeCheckIn {
+  area: string;
+  city: string;
+  state: string;
+  mediaId: number;
+  mediaTitle: string;
+  mediaImage?: string | null;
+  expiresAt: string;
+}
+
+export interface VibeCheckInResponse {
+  authenticated: boolean;
+  checkIn?: VibeCheckIn | null;
+  ok?: boolean;
+}
+
+/** Explicit opt-in GPS pin shown on the Vibe live map. */
+export interface VibeLivePin {
+  id: string;
+  lat: number;
+  lng: number;
+  accuracy?: number | null;
+  area?: string | null;
+  city?: string | null;
+  state?: string | null;
+  mediaId: number;
+  mediaTitle: string;
+  mediaImage?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  mine: boolean;
+}
+
+export interface VibeLiveResponse {
+  generatedAt: string;
+  pins: VibeLivePin[];
+}
+
+export interface VibeLiveShareResponse {
+  ok: boolean;
+  pin: VibeLivePin;
+}
+
+export interface SpinPrize {
+  id: string;
+  label: string;
+  emoji: string;
+  coins: number;
+  xp: number;
+  weight?: number;
+}
+
+export interface SpinStatus {
+  authenticated: boolean;
+  spunToday?: boolean;
+  nextSpinAt?: string | null;
+  prizes: SpinPrize[];
+}
+
+export interface SpinResult {
+  ok: boolean;
+  prize: SpinPrize;
+  leveledUp?: boolean;
+  newLevel?: number | null;
+  spunToday: boolean;
+}
+
+export interface AchievementCard {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  icon: string;
+  category?: string;
+  points?: number;
+  earned: boolean;
+  earnedAt?: string | null;
+  progress?: number;
+}
+
+export interface AchievementsResponse {
+  achievements: AchievementCard[];
+  points: number;
+  level: number;
+  nextLevel?: unknown;
+}
+
+export interface DiscoveredReview {
+  id: string;
+  kind: 'short' | 'long';
+  mediaId: number;
+  mediaTitle: string | null;
+  mediaImage: string | null;
+  title: string | null;
+  content: string;
+  rating: number | null;
+  upvotes: number;
+  createdAt: string;
+  user: { username: string; avatar?: string | null };
+}
+
+export interface DiscoveredReviewsResponse {
+  reviews: DiscoveredReview[];
+}
+
+export interface ProfileCharacter {
+  characterId: number;
+  name: string;
+  image?: string | null;
+  kind: string;
+  rank: number;
+}
+
+export interface ProfileVibeCard {
+  id: string;
+  kind: 'anime' | 'character' | string;
+  title: string;
+  subtitle: string;
+  image?: string | null;
+  rank: number;
+}
+
+export interface ProfileMangaEntry {
+  mediaId: number;
+  title: string;
+  coverImage?: string | null;
+  subType: string;
+  status: string;
+  chapters: number;
+  totalChapters?: number | null;
+  score?: number | null;
+  updatedAt: string;
+}
+
+export interface ProfileSavedPost {
+  id: string;
+  title: string;
+  type: string;
+  mediaId?: number | null;
+  createdAt: string;
+  savedAt: string;
+  author?: { username: string } | null;
+}
+
+export interface ProfileLikedReel {
+  id: string;
+  caption?: string | null;
+  animeTitle?: string | null;
+  thumbnail?: string | null;
+  videoUrl: string;
+  views: number;
+  likedAt: string;
 }
 

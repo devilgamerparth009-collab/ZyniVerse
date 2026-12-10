@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { borderRadius, colors, fontSize, spacing, themed } from '../../theme';
-import { alpha } from '../../theme/cinematic';
+import { alpha, ink, panel, radius } from '../../theme/cinematic';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 export const ARENA_MAGENTA = '#ff2d78';
@@ -47,12 +47,18 @@ export function ArenaNeonFrame({
     }
     const glow = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 1800, useNativeDriver: false }),
-        Animated.timing(pulse, { toValue: 0.25, duration: 1800, useNativeDriver: false }),
+        Animated.timing(pulse, { toValue: 1, duration: 1800, useNativeDriver: true, isInteraction: false }),
+        Animated.timing(pulse, { toValue: 0.25, duration: 1800, useNativeDriver: true, isInteraction: false }),
       ])
     );
     const halo = Animated.loop(
-      Animated.timing(spin, { toValue: 1, duration: 12000, easing: Easing.linear, useNativeDriver: true })
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 12000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+        isInteraction: false,
+      })
     );
     glow.start();
     halo.start();
@@ -70,10 +76,21 @@ export function ArenaNeonFrame({
         {
           borderColor: alpha(accent, active ? 0.55 : 0.25),
           shadowColor: accent,
-          shadowOpacity: active ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.12, 0.42] }) : 0,
+          shadowOpacity: active ? 0.16 : 0,
         },
       ]}
     >
+      {/* Native-driver glow wash replaces the old JS-thread shadow pulse. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.glowWash,
+          {
+            backgroundColor: accent,
+            opacity: active ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.04, 0.13] }) : 0,
+          },
+        ]}
+      />
       <View pointerEvents="none" style={styles.topHairline}>
         <View style={[styles.hairlineHalf, { backgroundColor: alpha(ARENA_CYAN, 0.8) }]} />
         <View style={[styles.hairlineHalf, { backgroundColor: alpha(ARENA_MAGENTA, 0.8) }]} />
@@ -97,6 +114,8 @@ export function ArenaNeonFrame({
       />
       <View pointerEvents="none" style={[styles.orb, styles.orbLeft, { backgroundColor: alpha(secondary, 0.16) }]} />
       <View pointerEvents="none" style={[styles.orb, styles.orbRight, { backgroundColor: alpha(accent, 0.16) }]} />
+      <View pointerEvents="none" style={[styles.inkSpine, { backgroundColor: alpha(accent, 0.9) }]} />
+      <View pointerEvents="none" style={[styles.inkSlash, { backgroundColor: alpha(ink.void, 0.4) }]} />
       {corners ? (
         <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
           <View style={[styles.corner, styles.cornerTL, { borderColor: ARENA_CYAN }]} />
@@ -127,8 +146,8 @@ export function ArenaConsoleLabel({
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(dot, { toValue: 0.25, duration: 900, useNativeDriver: true }),
-        Animated.timing(dot, { toValue: 1, duration: 900, useNativeDriver: true }),
+        Animated.timing(dot, { toValue: 0.25, duration: 900, useNativeDriver: true, isInteraction: false }),
+        Animated.timing(dot, { toValue: 1, duration: 900, useNativeDriver: true, isInteraction: false }),
       ])
     );
     loop.start();
@@ -210,6 +229,7 @@ export function ArenaTicker({
         duration: 26000,
         easing: Easing.linear,
         useNativeDriver: true,
+        isInteraction: false,
       })
     );
     loop.start();
@@ -300,13 +320,40 @@ export function ArenaVoteBar({
 }
 
 const styles = themed(() => ({
+  glowWash: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: radius.panel,
+    zIndex: 1,
+  },
   frame: {
-    borderRadius: borderRadius.xl,
+    borderTopLeftRadius: radius.panel,
+    borderTopRightRadius: panel.notch,
+    borderBottomLeftRadius: panel.notch,
+    borderBottomRightRadius: radius.panel,
+    borderLeftWidth: panel.spine,
+    borderLeftColor: alpha(ARENA_MAGENTA, 0.8),
     borderWidth: 1,
     backgroundColor: alpha(colors.surface, 0.72),
     shadowRadius: 18,
     elevation: 10,
     overflow: 'hidden',
+  },
+  inkSpine: {
+    position: 'absolute',
+    top: 10,
+    bottom: 10,
+    left: 0,
+    width: 1.5,
+    zIndex: 3,
+  },
+  inkSlash: {
+    position: 'absolute',
+    top: 12,
+    right: 6,
+    width: 24,
+    height: 2,
+    transform: [{ rotate: `${panel.slash}deg` }],
+    zIndex: 3,
   },
   frameContent: {
     position: 'relative',
@@ -383,8 +430,8 @@ const styles = themed(() => ({
     borderRadius: borderRadius.full,
     borderWidth: 1,
   },
-  statPillIcon: { fontSize: 11, fontWeight: '900' },
-  statPillLabel: { fontSize: 10, fontWeight: '700' },
+  statPillIcon: { fontSize: 12, fontWeight: '900' },
+  statPillLabel: { fontSize: 12, fontWeight: '700' },
   tagRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -401,7 +448,7 @@ const styles = themed(() => ({
     borderWidth: 1,
   },
   tagDot: { width: 5, height: 5, borderRadius: 3 },
-  tagText: { fontSize: 10, fontWeight: '800' },
+  tagText: { fontSize: 12, fontWeight: '800' },
   tickerWindow: {
     borderTopWidth: 1,
     backgroundColor: alpha(colors.background, 0.55),
@@ -420,8 +467,8 @@ const styles = themed(() => ({
     gap: 6,
   },
   tickerDot: { width: 5, height: 5, borderRadius: 3 },
-  tickerText: { fontSize: 10, fontWeight: '800' },
-  tickerStar: { color: colors.textDim, fontSize: 10 },
+  tickerText: { fontSize: 12, fontWeight: '800' },
+  tickerStar: { color: colors.textDim, fontSize: 12 },
   statusPill: {
     alignSelf: 'flex-start',
     borderWidth: 1,
@@ -430,7 +477,7 @@ const styles = themed(() => ({
     paddingVertical: 4,
   },
   statusText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0.6,
     textTransform: 'uppercase',

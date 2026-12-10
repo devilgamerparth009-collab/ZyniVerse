@@ -11,6 +11,8 @@ import { ThemeProvider, useAppTheme } from './src/theme/ThemeContext';
 import { useReducedMotion } from './src/hooks/useReducedMotion';
 import AdInterstitial from './src/components/AdInterstitial';
 import SupportAd from './src/components/SupportAd';
+import ReviewPrompt from './src/components/ReviewPrompt';
+import GlassPanel from './src/components/cinematic/GlassPanel';
 import {
   handleIncomingDeepLink,
   readInitialDeepLink,
@@ -25,12 +27,35 @@ import {
   shouldPromptUpdate,
   UpdateRelease,
 } from './src/services/updater';
+import { applyOtaUpdate, checkAndFetchOtaUpdate } from './src/services/otaUpdates';
 import { startReviewPromptSession } from './src/services/reviewPrompt';
+import { getCurrentUser } from './src/services/api';
+import { auraTint } from './src/theme/cinematic';
 
 function RootNavigator() {
   const { navTheme, mode, colors } = useAppTheme();
   const { tabBarHeight } = useTabBarMetrics();
   const reducedMotion = useReducedMotion();
+
+  // Personal Aura: the app's ambient light follows the signed-in fan, so the
+  // shell feels grown rather than themed. Stays deterministic and offline-safe.
+  const [aura, setAura] = useState(() => auraTint(1, 0));
+  useEffect(() => {
+    let alive = true;
+    getCurrentUser()
+      .then((user) => {
+        if (!alive || !user?.id) return;
+        let seed = 0;
+        for (const char of user.id) seed = (seed * 31 + char.charCodeAt(0)) % 997;
+        setAura(auraTint(1 + (seed % 9), seed % 15));
+      })
+      .catch(() => {
+        // Offline / signed out: the default aura is intentional.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // When the theme changes, flash the new background colour once so the
   // switch is unmistakable even on screens that keep static styles.
@@ -63,6 +88,24 @@ function RootNavigator() {
   // "Not now" rests until the next cold start; Rate / Already reviewed is
   // remembered permanently and opens the published Uptodown listing.
   useEffect(() => startReviewPromptSession(), []);
+
+  // OTA (JS/assets) update: small download, no full APK. Applies on restart.
+  useEffect(() => {
+    let alive = true;
+    const timer = setTimeout(async () => {
+      const status = await checkAndFetchOtaUpdate();
+      if (!alive || status.kind !== 'downloaded') return;
+      Alert.alert(
+        'Update ready',
+        'A small in-app update was downloaded. Restart now to apply it (no full APK download).',
+        [
+          { text: 'Later', style: 'cancel' },
+          { text: 'Restart now', onPress: () => { void applyOtaUpdate(); } },
+        ]
+      );
+    }, 3500);
+    return () => { alive = false; clearTimeout(timer); };
+  }, []);
 
   // In-app APK updater. Launch never blocks on the network: the check runs a
   // few seconds after the UI is interactive, downloads quietly from GitHub
@@ -135,6 +178,7 @@ function RootNavigator() {
       <NavigationContainer ref={navigationRef} theme={navTheme as any}>
         <AppNavigator />
       </NavigationContainer>
+
       <Animated.View
         pointerEvents="none"
         style={{
@@ -143,10 +187,11 @@ function RootNavigator() {
           opacity: flash,
         }}
       />
-      <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
+      <StatusBar style={(mode === 'light' || mode === 'default') ? 'dark' : 'light'} />
       {/* Automatic frequency-capped ad + user-initiated support ad. */}
       <AdInterstitial />
       <SupportAd />
+      <ReviewPrompt />
 
       {release && (
         <Animated.View
@@ -156,14 +201,6 @@ function RootNavigator() {
             left: 14,
             right: 14,
             bottom: tabBarHeight + 12,
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            padding: 14,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
             opacity: bannerAnim,
             transform: [
               {
@@ -173,52 +210,60 @@ function RootNavigator() {
                 }),
               },
             ],
-            elevation: 8,
-            shadowColor: '#000',
-            shadowOpacity: 0.35,
-            shadowRadius: 12,
-            shadowOffset: { width: 0, height: 6 },
           }}
         >
-          <View
+          <GlassPanel
+            tint={aura}
+            depth={2}
+            active
+            shimmer={!reducedMotion}
             style={{
-              width: 42,
-              height: 42,
-              borderRadius: 14,
+              padding: 14,
+              flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: `${colors.primary}22`,
+              gap: 12,
             }}
           >
-            <Text style={{ fontSize: 20 }}>⬆️</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.text, fontWeight: '900', fontSize: 14 }}>
-              ZyniVerse {release.latestVersionName} ready
-            </Text>
-            <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>
-              Installs over the top — your lists and data stay intact.
-            </Text>
-          </View>
-          <TouchableOpacity
-            onPress={install}
-            activeOpacity={0.85}
-            style={{
-              backgroundColor: colors.primary,
-              borderRadius: 12,
-              paddingHorizontal: 14,
-              paddingVertical: 9,
-            }}
-          >
-            <Text style={{ color: '#0a0a0f', fontWeight: '900', fontSize: 12 }}>Install</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={later}
-            accessibilityLabel="Remind me later"
-            style={{ paddingHorizontal: 4, paddingVertical: 8 }}
-          >
-            <Text style={{ color: colors.textDim, fontSize: 16, fontWeight: '800' }}>✕</Text>
-          </TouchableOpacity>
+            <View
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 14,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: `${colors.primary}22`,
+              }}
+            >
+              <Text style={{ fontSize: 20 }}>⬆️</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: '900', fontSize: 14 }}>
+                ZyniVerse {release.latestVersionName} ready
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>
+                Installs over the top — your lists and data stay intact.
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={install}
+              activeOpacity={0.85}
+              style={{
+                backgroundColor: colors.primary,
+                borderRadius: 12,
+                paddingHorizontal: 14,
+                paddingVertical: 9,
+              }}
+            >
+              <Text style={{ color: '#0a0a0f', fontWeight: '900', fontSize: 12 }}>Install</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={later}
+              accessibilityLabel="Remind me later"
+              style={{ paddingHorizontal: 4, paddingVertical: 8 }}
+            >
+              <Text style={{ color: colors.textDim, fontSize: 16, fontWeight: '800' }}>✕</Text>
+            </TouchableOpacity>
+          </GlassPanel>
         </Animated.View>
       )}
     </View>

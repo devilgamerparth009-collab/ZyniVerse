@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../hooks/useTheme';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { api, getCurrentUser } from '../services/api';
 import { Anime, MangaChapter, MangaEntry, User } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
@@ -332,7 +333,7 @@ export default function MangaScreen() {
         }
       >
         {/* Mode tabs */}
-        <View style={styles.modeTabs}>
+        <NeonSurface tint={tint} active style={styles.modeTabs}>
           {([
             { key: 'discover', label: '🔎 Discover' },
             { key: 'mine', label: '📌 My list' },
@@ -356,7 +357,7 @@ export default function MangaScreen() {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </NeonSurface>
 
         {tab === 'discover' ? (
           <>
@@ -430,7 +431,7 @@ export default function MangaScreen() {
                 {catalog.map((manga, i) => (
                   <FadeInView key={manga.id} delay={Math.min(i, 8) * 40} offset={12}>
                     <PressableScale onPress={() => openDetail(manga)} style={{ width: GRID_WIDTH }}>
-                      <View style={[styles.gridCover, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                      <NeonSurface tint={tint} style={styles.gridCover}>
                         {animePoster(manga) ? (
                           <Image source={{ uri: animePoster(manga) }} style={styles.gridImage} resizeMode="cover" />
                         ) : (
@@ -448,7 +449,7 @@ export default function MangaScreen() {
                             <Text style={styles.gridStatusText}>{manga.status}</Text>
                           </View>
                         ) : null}
-                      </View>
+                      </NeonSurface>
                       <Text style={[styles.gridTitle, { color: colors.text }]} numberOfLines={2}>
                         {animeTitle(manga)}
                       </Text>
@@ -812,10 +813,10 @@ const styles = StyleSheet.create({
   modeTabText: { fontSize: 12, fontWeight: '800' },
   chipRow: { paddingHorizontal: spacing.md, gap: 8, marginTop: spacing.md },
   chip: { borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 12, paddingVertical: 6 },
-  chipText: { fontSize: 11, fontWeight: '800' },
+  chipText: { fontSize: 12, fontWeight: '800' },
   typeRow: { paddingHorizontal: spacing.md, gap: 6, marginTop: 8 },
   typeChip: { borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 10, paddingVertical: 4 },
-  typeChipText: { fontSize: 10, fontWeight: '700' },
+  typeChipText: { fontSize: 12, fontWeight: '700' },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -826,7 +827,7 @@ const styles = StyleSheet.create({
   gridCover: { width: '100%', aspectRatio: 0.7, borderRadius: borderRadius.md, borderWidth: 1, overflow: 'hidden' },
   gridImage: { width: '100%', height: '100%' },
   gridScore: { position: 'absolute', left: 6, bottom: 6, borderRadius: 5, paddingHorizontal: 5, paddingVertical: 2 },
-  gridScoreText: { color: '#0a0a0f', fontSize: 9.5, fontWeight: '900' },
+  gridScoreText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '900' },
   gridStatus: {
     position: 'absolute',
     right: 6,
@@ -838,7 +839,7 @@ const styles = StyleSheet.create({
   },
   gridStatusText: { color: '#e2e8f0', fontSize: 7.5, fontWeight: '800', letterSpacing: 0.4 },
   gridTitle: { fontSize: 12, fontWeight: '700', marginTop: 7, lineHeight: 16 },
-  gridMeta: { fontSize: 9.5, marginTop: 2 },
+  gridMeta: { fontSize: 11.5, marginTop: 2 },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -864,37 +865,37 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 13, fontWeight: '800', lineHeight: 17 },
   rowMetaLine: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
-  rowMeta: { fontSize: 10, fontWeight: '700' },
+  rowMeta: { fontSize: 12, fontWeight: '700' },
   progressTrack: { height: 3, borderRadius: 2, marginTop: 7, overflow: 'hidden' },
   progressFill: { height: 3, borderRadius: 2 },
   plusBtn: { borderWidth: 1, borderRadius: borderRadius.sm, paddingHorizontal: 10, paddingVertical: 6 },
-  plusText: { fontSize: 11, fontWeight: '900' },
+  plusText: { fontSize: 12, fontWeight: '900' },
   center: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 30, gap: 8 },
   centerTitle: { fontSize: 16, fontWeight: '800', marginTop: 4, textAlign: 'center' },
   centerText: { fontSize: 12, textAlign: 'center', lineHeight: 18 },
   primaryBtn: { marginTop: 10, borderRadius: borderRadius.md, paddingHorizontal: 18, paddingVertical: 10, alignItems: 'center' },
-  primaryBtnText: { color: '#0a0a0f', fontSize: 12, fontWeight: '900' },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
   sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, padding: spacing.md, paddingBottom: 24 },
   grabber: { width: 42, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: 12 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   sheetCover: { width: 64, height: 90, borderRadius: 10 },
   sheetTitle: { fontSize: 16, fontWeight: '900', lineHeight: 20 },
-  sheetMeta: { fontSize: 10.5, marginTop: 3 },
-  sheetScore: { fontSize: 11, fontWeight: '800', marginTop: 4 },
+  sheetMeta: { fontSize: 12.5, marginTop: 3 },
+  sheetScore: { fontSize: 12, fontWeight: '800', marginTop: 4 },
   progressCard: { borderWidth: 1, borderRadius: borderRadius.md, padding: 12, marginTop: 14 },
   progressHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   progressLabel: { fontSize: 8, fontWeight: '900', letterSpacing: 1 },
-  progressValue: { fontSize: 11, fontWeight: '900' },
+  progressValue: { fontSize: 12, fontWeight: '900' },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
   stepBtn: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   stepText: { fontSize: 18, fontWeight: '900' },
   markBtn: { flex: 1, borderRadius: borderRadius.md, paddingVertical: 10, alignItems: 'center' },
-  markBtnText: { color: '#0a0a0f', fontSize: 12, fontWeight: '900' },
+  markBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
   sheetSection: { fontSize: 8.5, fontWeight: '900', letterSpacing: 1.1, marginTop: 16, marginBottom: 8 },
   statusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   statusBtn: { borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 11, paddingVertical: 5 },
-  statusBtnText: { fontSize: 10.5, fontWeight: '800' },
+  statusBtnText: { fontSize: 12.5, fontWeight: '800' },
   chapterRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -906,9 +907,9 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   check: { width: 18, height: 18, borderRadius: 5, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  checkMark: { color: '#0a0a0f', fontSize: 11, fontWeight: '900' },
-  chapterTitle: { flex: 1, fontSize: 11.5, fontWeight: '700' },
-  errorText: { fontSize: 11, marginTop: 10 },
+  checkMark: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+  chapterTitle: { flex: 1, fontSize: 12.5, fontWeight: '700' },
+  errorText: { fontSize: 12, marginTop: 10 },
   removeBtn: { marginTop: 16, borderWidth: 1, borderRadius: borderRadius.md, paddingVertical: 10, alignItems: 'center' },
-  removeText: { fontSize: 11.5, fontWeight: '800' },
+  removeText: { fontSize: 12.5, fontWeight: '800' },
 });

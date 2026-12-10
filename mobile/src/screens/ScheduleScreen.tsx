@@ -15,6 +15,7 @@ import { useTabBarMetrics } from '../hooks/useTabBarHeight';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../hooks/useTheme';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { formatAirDate } from '../utils/helpers';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorView from '../components/ErrorView';
@@ -38,7 +39,7 @@ const EXPLORE_ITEMS: {
   route: string;
   params?: Record<string, any>;
 }[] = [
-  { key: 'tv', icon: '📺', label: 'Live TV Guide', sub: 'Channels and streaming times', tint: '#ef4444', route: 'TVGuide' },
+  { key: 'tv', icon: '📺', label: 'TV Schedule', sub: 'Channels and airing times', tint: '#ef4444', route: 'TVGuide' },
   { key: 'dubhub', icon: '🎬', label: 'Dub Hub Schedule', sub: 'Dubbed series and movies', tint: '#ff9933', route: 'HindiDub', params: { tab: 'schedule' } },
   { key: 'daily', icon: '🗓️', label: 'Daily Dub Schedule', sub: "Today's dubbed episodes", tint: '#60a5fa', route: 'DailyDubSchedule' },
 ];
@@ -153,7 +154,7 @@ export default function ScheduleScreen() {
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <AmbientGlow tint={primaryColor} tintAlt="#60a5fa" intensity={0.8} />
       {/* Top Banner Header */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+      <NeonSurface tint={primaryColor} active style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <View style={styles.headerTitleRow}>
           <FadeInView duration={360}>
             <View style={styles.statusPill}>
@@ -181,8 +182,10 @@ export default function ScheduleScreen() {
             const count = (grouped.get(d.key) || []).length;
 
             return (
-              <TouchableOpacity
+              <NeonSurface
                 key={d.key}
+                tint={active ? '#ffffff' : primaryColor}
+                active={active}
                 style={[
                   styles.dayCard,
                   { backgroundColor: colors.background, borderColor: colors.border },
@@ -191,6 +194,9 @@ export default function ScheduleScreen() {
                     borderColor: primaryColor,
                   },
                 ]}
+              >
+              <TouchableOpacity
+                style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
                 onPress={() => setSelectedKey(d.key)}
                 activeOpacity={0.7}
               >
@@ -234,10 +240,11 @@ export default function ScheduleScreen() {
                   </View>
                 )}
               </TouchableOpacity>
+              </NeonSurface>
             );
           })}
         </ScrollView>
-      </View>
+      </NeonSurface>
 
       <ScrollView
         contentContainerStyle={{ paddingBottom: tabBarHeight + 16, paddingTop: 12 }}
@@ -426,7 +433,7 @@ const styles = StyleSheet.create({
   },
   statusPillText: {
     color: '#22c55e',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.8,
   },
@@ -462,7 +469,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   dayLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
@@ -478,7 +485,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   countText: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '800',
   },
   sectionHeadingRow: {
@@ -529,7 +536,7 @@ const styles = StyleSheet.create({
   exploreEmoji: { fontSize: 19 },
   exploreCopy: { flex: 1 },
   exploreLabel: { fontSize: 13, fontWeight: '800' },
-  exploreSub: { fontSize: 10, marginTop: 2, lineHeight: 14 },
+  exploreSub: { fontSize: 12, marginTop: 2, lineHeight: 14 },
   exploreArrow: { fontSize: 20, fontWeight: '700' },
   itemCard: {
     flexDirection: 'row',
@@ -568,7 +575,7 @@ const styles = StyleSheet.create({
   },
   epBadgeText: {
     color: '#ffffff',
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '900',
   },
   detailsCol: {
@@ -592,7 +599,7 @@ const styles = StyleSheet.create({
   },
   countdownText: {
     color: '#ffffff',
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
   },
   animeName: {
@@ -606,7 +613,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   formatTag: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   emptyBox: {

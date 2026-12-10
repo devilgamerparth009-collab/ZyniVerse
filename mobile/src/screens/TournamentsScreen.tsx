@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -14,8 +14,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../hooks/useTheme';
 import { useTabBarMetrics } from '../hooks/useTabBarHeight';
 import { colors, spacing, fontSize, borderRadius, themed } from '../theme';
-import { alpha } from '../theme/cinematic';
+import { alpha, auraTint, ink, panel } from '../theme/cinematic';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import {
   ArenaConsoleLabel,
   ArenaNeonFrame,
@@ -32,16 +33,21 @@ import FadeInView from '../components/FadeInView';
 import PressableScale from '../components/PressableScale';
 import SafeImage from '../components/SafeImage';
 import { api } from '../services/api';
+import { getScreenCache } from '../utils/screenCache';
+import { useCachedLoader } from '../hooks/useCachedLoader';
 import { CharacterTournament } from '../types';
 import ErrorView from '../components/ErrorView';
 import AdBanner from '../components/AdBanner';
 
+const TOURNAMENT_CACHE_KEY = 'tournaments:list:v1';
+const TOURNAMENT_CACHE_TTL = 3 * 60_000;
+
 const STATUS_META: Record<string, { label: string; color: string; badge: string }> = {
-  active: { label: 'LIVE BATTLE', color: ARENA_MAGENTA, badge: '🔥' },
-  qualifying: { label: 'QUALIFYING', color: ARENA_CYAN, badge: '⚡' },
+  active: { label: 'LIVE BATTLE', color: ARENA_MAGENTA, badge: '⚔️' },
+  qualifying: { label: 'QUALIFYING', color: ARENA_CYAN, badge: '🔥' },
   upcoming: { label: 'UPCOMING', color: ARENA_AMBER, badge: '⏳' },
-  completed: { label: 'HALL OF FAME', color: '#22c55e', badge: '👑' },
-  cancelled: { label: 'CLOSED', color: '#ef4444', badge: '⛔' },
+  completed: { label: 'HALL OF FAME', color: '#22c55e', badge: '🏆' },
+  cancelled: { label: 'CLOSED', color: '#ef4444', badge: '✕' },
 };
 
 /** Related features fans can jump to straight from the arena. */
@@ -54,32 +60,67 @@ const EXPLORE_ITEMS: {
 }[] = [
   { key: 'battle', icon: '⚔️', label: 'Character Battle', sub: 'Daily 1v1 matchup', tint: ARENA_MAGENTA },
   { key: 'polls', icon: '🗳️', label: 'Character Polls', sub: 'Vote in Dream 16 brackets', tint: ARENA_VIOLET },
-  { key: 'contests', icon: '🏁', label: 'Contests', sub: 'Community challenges', tint: ARENA_AMBER },
+  { key: 'contests', icon: '🎯', label: 'Contests', sub: 'Community challenges', tint: ARENA_AMBER },
   { key: 'games', icon: '🎮', label: 'Anime Games', sub: 'Play mini games', tint: '#a855f7' },
 ];
 
 const HERO_STATS = [
-  { icon: '⚡', label: '7-DAY QUALIFIERS', color: ARENA_CYAN },
+  { icon: '🔥', label: '7-DAY QUALIFIERS', color: ARENA_CYAN },
   { icon: '⚔️', label: 'SINGLE ELIM', color: '#f87171' },
-  { icon: '🤝', label: 'ONE VOTE EACH', color: '#a78bfa' },
+  { icon: '🗳️', label: 'ONE VOTE EACH', color: '#a78bfa' },
 ];
 
 const HERO_TAGS = [
-  { icon: '⚡', label: 'Qualifying', color: ARENA_CYAN },
+  { icon: '🔥', label: 'Qualifying', color: ARENA_CYAN },
   { icon: '⚔️', label: '1v1 Battles', color: '#f87171' },
-  { icon: '🏆', label: 'Auto Rounds', color: '#facc15' },
-  { icon: '🤝', label: 'Community', color: '#a78bfa' },
+  { icon: '⚡', label: 'Auto Rounds', color: '#facc15' },
+  { icon: '👥', label: 'Community', color: '#a78bfa' },
 ];
 
 const HUB_TICKER = [
-  { text: 'Qualifying Open', icon: '⚡', color: ARENA_CYAN },
+  { text: 'Qualifying Open', icon: '🔥', color: ARENA_CYAN },
   { text: '1v1 Battles', icon: '⚔️', color: '#f87171' },
-  { text: 'Auto Cron', icon: '🕛', color: ARENA_VIOLET },
-  { text: 'Top 16', icon: '🎯', color: '#facc15' },
-  { text: 'Community', icon: '🤝', color: '#34d399' },
-  { text: 'Champion', icon: '👑', color: ARENA_MAGENTA },
+  { text: 'Auto Cron', icon: '⚙️', color: ARENA_VIOLET },
+  { text: 'Top 16', icon: '🏅', color: '#facc15' },
+  { text: 'Community', icon: '👥', color: '#34d399' },
+  { text: 'Champion', icon: '🏆', color: ARENA_MAGENTA },
   { text: 'Fan Vote', icon: '🗳️', color: '#fb923c' },
 ];
+
+function InkMarks({ tint, hero = false, foil = false }: { tint: string; hero?: boolean; foil?: boolean }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      <View
+        style={[
+          styles.inkSpine,
+          {
+            backgroundColor: alpha(tint, hero ? 1 : 0.72),
+            width: hero ? panel.spine + 1 : panel.spine,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.inkSlash,
+          hero && styles.heroSlash,
+          {
+            backgroundColor: alpha(ink.line, hero ? 0.72 : 0.38),
+            width: hero ? 58 : 30,
+            transform: [{ rotate: `${panel.slash}deg` }],
+          },
+        ]}
+      />
+      {foil ? (
+        <View
+          style={[
+            styles.foilSlash,
+            { backgroundColor: alpha(tint, 0.85), transform: [{ rotate: `${panel.slash}deg` }] },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
 
 function countdownLabel(endsAt?: string | null): string | null {
   if (!endsAt) return null;
@@ -150,6 +191,7 @@ function ArenaPoster({
 }
 
 type TabKey = 'live' | 'all' | 'history';
+type ArenaMode = 'character' | 'anime';
 
 export default function TournamentsScreen() {
   const insets = useSafeAreaInsets();
@@ -157,36 +199,48 @@ export default function TournamentsScreen() {
   const navigation = useNavigation<any>();
   const { colors, isLaunch } = useTheme();
 
-  const [tournaments, setTournaments] = useState<CharacterTournament[]>([]);
+  const cached = useRef(getScreenCache<CharacterTournament[]>(TOURNAMENT_CACHE_KEY, TOURNAMENT_CACHE_TTL)).current;
+  const [tournaments, setTournaments] = useState<CharacterTournament[]>(cached ?? []);
   const [activeTab, setActiveTab] = useState<TabKey>('live');
-  const [loading, setLoading] = useState(true);
+  const [arenaMode, setArenaMode] = useState<ArenaMode>('character');
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, setClockTick] = useState(0);
 
-  const fetchTournaments = useCallback(async () => {
-    try {
-      setError(null);
-      const data = await api.tournaments.list();
-      setTournaments(data);
-    } catch {
-      setError('Could not load anime tournaments');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const fetchRemote = useCallback(async () => api.tournaments.list(), []);
+  const loadCached = useCachedLoader<CharacterTournament[]>(
+    TOURNAMENT_CACHE_KEY,
+    fetchRemote,
+    TOURNAMENT_CACHE_TTL
+  );
+
+  const fetchTournaments = useCallback(
+    async (force = false) => {
+      try {
+        setError(null);
+        const { data } = await loadCached(force);
+        setTournaments(data);
+      } catch (e: any) {
+        setError(e?.message ? `Could not load anime tournaments: ${e.message}` : 'Could not load anime tournaments');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [loadCached]
+  );
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchTournaments();
+    void fetchTournaments(true);
   };
 
-  // Refetch every time the Arena tab becomes visible: a tournament created
-  // elsewhere (or on another device) must show up without reinstalling.
+  // A fresh snapshot is reused for short round-trips; pull-to-refresh or a
+  // TTL expiry still picks up tournaments created on another device.
   useFocusEffect(
     useCallback(() => {
-      fetchTournaments();
+      void fetchTournaments();
       const timer = setInterval(() => setClockTick((tick) => tick + 1), 60_000);
       return () => clearInterval(timer);
     }, [fetchTournaments])
@@ -220,12 +274,12 @@ export default function TournamentsScreen() {
   // Contest-family destinations, matching the arena taxonomy.
   const openExplore = (key: (typeof EXPLORE_ITEMS)[number]['key']) => {
     if (key === 'battle') {
-      navigation.navigate('Web', { title: 'Character Battle', path: '/characters/battle' });
+      navigation.navigate('StaticInfo', { page: 'web', title: 'Character Battle', webPath: '/characters/battle' });
     } else if (key === 'polls') {
       if (featured) {
         navigation.navigate('TournamentDetail', { id: featured.id, title: featured.title });
       } else {
-        navigation.navigate('Web', { title: 'Character Polls', path: '/character-tournaments' });
+        navigation.navigate('StaticInfo', { page: 'web', title: 'Character Polls', webPath: '/character-tournaments' });
       }
     } else if (key === 'contests') {
       navigation.navigate('Discover', { mode: 'contests' });
@@ -257,56 +311,63 @@ export default function TournamentsScreen() {
           : 'View bracket';
 
     return (
-      <FadeInView delay={Math.min(index * 50, 300)} offset={18} duration={420}>
+      <FadeInView
+        delay={Math.min(index * 50, 300)}
+        offset={18}
+        duration={420}
+        from={index % 2 ? 'right' : 'left'}
+      >
         <PressableScale
           scaleTo={0.985}
           accessibilityLabel={`Open ${item.title}`}
           onPress={() => openTournament(item)}
-          style={[styles.card, { borderColor: alpha(meta.color, hot ? 0.55 : 0.28) }]}
+          tint={meta.color}
         >
-          <View style={[styles.cardAccent, { backgroundColor: meta.color }]} />
-          <View style={styles.cardTop}>
-            <ArenaStatusPill label={meta.label} badge={meta.badge} color={meta.color} hot={hot} />
-            {countdown ? <Text style={[styles.countdown, { color: colors.textMuted }]}>{countdown}</Text> : null}
-          </View>
-
-          <Text style={[styles.cardEyebrow, { color: ARENA_CYAN }]}>
-            ✦ {item.mode === 'qualifying' ? 'Qualifying' : 'Bracket'}
-          </Text>
-          <ArenaPoster item={item} />
-          <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={2}>
-            {item.title}
-          </Text>
-          {item.creator?.username ? (
-            <Text style={[styles.cardCreator, { color: colors.textDim }]}>@{item.creator.username}</Text>
-          ) : null}
-
-          <View style={styles.countRow}>
-            <Text style={[styles.countValue, { color: meta.color }]}>{contenders}</Text>
-            <Text style={[styles.countLabel, { color: colors.textMuted }]}>
-              {item.mode === 'qualifying' ? 'candidates' : 'fighters'}
-            </Text>
-          </View>
-
-          <View style={styles.checklist}>
-            <View style={styles.checkRow}>
-              <Text style={[styles.check, { color: hot ? ARENA_MAGENTA : ARENA_CYAN }]}>✓</Text>
-              <Text style={[styles.checkText, { color: colors.textMuted }]}>{roundLabel(item)}</Text>
+          <NeonSurface tint={meta.color} active={hot} style={styles.card}>
+            <InkMarks tint={meta.color} foil={hot} />
+            <View style={styles.cardTop}>
+              <ArenaStatusPill label={meta.label} badge={meta.badge} color={meta.color} hot={hot} />
+              {countdown ? <Text style={[styles.countdown, { color: colors.textMuted }]}>{countdown}</Text> : null}
             </View>
-            {matches > 0 ? (
+
+            <Text style={[styles.cardEyebrow, { color: ARENA_CYAN }]}>
+              ✦ {item.mode === 'qualifying' ? 'Qualifying' : 'Bracket'}
+            </Text>
+            <ArenaPoster item={item} />
+            <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={2}>
+              {item.title}
+            </Text>
+            {item.creator?.username ? (
+              <Text style={[styles.cardCreator, { color: colors.textDim }]}>@{item.creator.username}</Text>
+            ) : null}
+
+            <View style={styles.countRow}>
+              <Text style={[styles.countValue, { color: meta.color }]}>{contenders}</Text>
+              <Text style={[styles.countLabel, { color: colors.textMuted }]}>
+                {item.mode === 'qualifying' ? 'candidates' : 'fighters'}
+              </Text>
+            </View>
+
+            <View style={styles.checklist}>
               <View style={styles.checkRow}>
                 <Text style={[styles.check, { color: hot ? ARENA_MAGENTA : ARENA_CYAN }]}>✓</Text>
-                <Text style={[styles.checkText, { color: colors.textMuted }]}>
-                  {matches} match{matches === 1 ? '' : 'es'} scheduled
-                </Text>
+                <Text style={[styles.checkText, { color: colors.textMuted }]}>{roundLabel(item)}</Text>
               </View>
-            ) : null}
-          </View>
+              {matches > 0 ? (
+                <View style={styles.checkRow}>
+                  <Text style={[styles.check, { color: hot ? ARENA_MAGENTA : ARENA_CYAN }]}>✓</Text>
+                  <Text style={[styles.checkText, { color: colors.textMuted }]}>
+                    {matches} match{matches === 1 ? '' : 'es'} scheduled
+                  </Text>
+                </View>
+              ) : null}
+            </View>
 
-          <View style={[styles.cardFooter, { borderTopColor: alpha(colors.text, 0.08) }]}>
-            <Text style={[styles.footerDate, { color: colors.textDim }]}>{relativeDate(item.createdAt)}</Text>
-            <Text style={[styles.footerCta, { color: meta.color }]}>{cta} →</Text>
-          </View>
+            <View style={[styles.cardFooter, { borderTopColor: alpha(colors.text, 0.08) }]}>
+              <Text style={[styles.footerDate, { color: colors.textDim }]}>{relativeDate(item.createdAt)}</Text>
+              <Text style={[styles.footerCta, { color: meta.color }]}>{cta} →</Text>
+            </View>
+          </NeonSurface>
         </PressableScale>
       </FadeInView>
     );
@@ -314,7 +375,7 @@ export default function TournamentsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      <AmbientGlow tint={primaryColor} tintAlt={ARENA_AMBER} intensity={0.8} />
+      <AmbientGlow tint={primaryColor} tintAlt={auraTint(1)} intensity={0.8} />
       {/* One vertical scroll owner: header, filters and cards all scroll together. */}
       <ScrollView
         style={styles.scroll}
@@ -333,12 +394,15 @@ export default function TournamentsScreen() {
             onPress={() => navigation.navigate('TournamentCreate')}
             style={[styles.createBtn, { backgroundColor: primaryColor }]}
           >
-            <Text style={styles.createBtnText}>＋ Create</Text>
+            <View style={styles.stampSkew}>
+              <Text style={styles.createBtnText}>＋ Create</Text>
+            </View>
           </PressableScale>
         </View>
 
-        <FadeInView delay={0} offset={10}>
+        <FadeInView delay={0} offset={10} from="right">
           <ArenaNeonFrame accent={ARENA_MAGENTA} secondary={ARENA_CYAN} style={styles.heroFrame}>
+            <InkMarks tint={ARENA_MAGENTA} hero foil />
             <View style={styles.heroContent}>
               <ArenaConsoleLabel label="🏆 Community Bracket" accent={ARENA_CYAN} />
               <Text style={[styles.heroTitle, { color: colors.text }]}>Character Tournaments</Text>
@@ -354,23 +418,28 @@ export default function TournamentsScreen() {
 
         {/* Featured battle: the arena's main event, not just another row. */}
         {featured && featuredMeta ? (
-          <FadeInView delay={60} offset={12}>
+          <FadeInView delay={60} offset={12} from="up">
             <PressableScale
               scaleTo={0.99}
               accessibilityLabel={`Enter ${featured.title}`}
               onPress={() => openTournament(featured)}
               style={styles.featuredWrap}
+              tint={featuredMeta.color}
             >
               <ArenaNeonFrame
                 accent={featuredMeta.color}
                 secondary={ARENA_CYAN}
                 style={styles.featuredFrame}
               >
+                <InkMarks tint={featuredMeta.color} foil />
                 <View pointerEvents="none" style={styles.featuredMedia}>
                   <ArenaPoster item={featured} style={styles.featuredPoster} />
                   <View style={styles.featuredScrim} />
                 </View>
                 <View style={styles.featuredContent}>
+                  <View pointerEvents="none" style={styles.featuredRank}>
+                    <Text style={styles.featuredRankText}>01</Text>
+                  </View>
                   <View style={styles.featuredTop}>
                     <ArenaConsoleLabel
                       label={`${featuredMeta.badge} ${featuredMeta.label}`}
@@ -423,7 +492,9 @@ export default function TournamentsScreen() {
                       },
                     ]}
                   >
-                    <Text style={styles.featuredCtaText}>Enter arena →</Text>
+                    <View style={styles.stampSkew}>
+                      <Text style={styles.featuredCtaText}>Enter arena →</Text>
+                    </View>
                   </View>
                 </View>
               </ArenaNeonFrame>
@@ -450,13 +521,59 @@ export default function TournamentsScreen() {
                 ]}
                 onPress={() => setActiveTab(tab.key)}
               >
-                <Text style={[styles.tabBtnText, { color: active ? '#0a0a0f' : colors.textMuted }]}>
+                <Text style={[styles.tabBtnText, { color: active ? '#FFFFFF' : colors.textMuted }]}>
                   {tab.label} ({tab.count})
                 </Text>
               </PressableScale>
             );
           })}
         </FadeInView>
+
+        {/* Arena mode switch */}
+        <FadeInView delay={95} style={{ flexDirection:'row', gap:10, paddingHorizontal: spacing.md, marginTop: spacing.sm }}>
+          {([
+            { key:'character', label:'Character Arena', icon:'??' },
+            { key:'anime', label:'Anime / VA Arena', icon:'??' },
+          ] as {key:ArenaMode;label:string;icon:string}[]).map((m)=>{
+            const active = arenaMode===m.key;
+            return (
+              <PressableScale key={m.key} onPress={()=>setArenaMode(m.key)} tint={active?ARENA_CYAN:ARENA_VIOLET}
+                style={[styles.tabBtn,{flex:1, marginRight:0, borderColor: active?alpha(ARENA_CYAN,0.65):alpha(colors.border,0.9), backgroundColor: active?alpha(ARENA_CYAN,0.16):alpha(colors.surface,0.7)}]}>
+                <Text style={[styles.tabBtnText,{color: active?ARENA_CYAN:colors.textMuted}]}>{m.icon} {m.label}</Text>
+              </PressableScale>
+            );
+          })}
+        </FadeInView>
+
+        {arenaMode === 'anime' ? (
+          <FadeInView delay={120} style={{ paddingHorizontal: spacing.md, marginTop: spacing.md }}>
+            <NeonSurface tint={ARENA_VIOLET} active style={{ padding: spacing.md, borderRadius: 20 }}>
+              <Text style={[styles.exploreTitle,{color:ARENA_VIOLET, marginBottom:8}]}>ANIME / MOVIE / VOICE ARTIST BATTLES</Text>
+              <Text style={{color:colors.textMuted, fontSize:12, lineHeight:18, marginBottom:12}}>
+                Character tournaments ke saath-saath yahan anime series, movies, aur voice artists (Japanese / Hindi / Tamil) ke polls & battles explore karo.
+              </Text>
+              {[
+                {label:'Anime Series Polls', sub:'Best series / season faceoffs', icon:'??', onPress:()=>navigation.navigate('Polls')},
+                {label:'Anime Movie Battles', sub:'Movie vs movie community picks', icon:'??', onPress:()=>navigation.navigate('Browse', { sort:'POPULARITY_DESC', title:'Anime Movies' })},
+                {label:'Voice Artist Battles', sub:'Japanese / Hindi / Tamil VA faceoffs', icon:'???', onPress:()=>navigation.navigate('Polls')},
+                {label:'Character Polls', sub:'Dream brackets & fan votes', icon:'???', onPress:()=>navigation.navigate('Polls')},
+              ].map((x)=> (
+                <PressableScale key={x.label} onPress={x.onPress} tint={ARENA_CYAN}
+                  style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,paddingHorizontal:12,borderRadius:14,borderWidth:1,borderColor:alpha(ARENA_CYAN,0.18),backgroundColor:alpha(colors.surface,0.55),marginBottom:10}}>
+                  <Text style={{fontSize:20}}>{x.icon}</Text>
+                  <View style={{flex:1}}>
+                    <Text style={{color:colors.text,fontWeight:'800',fontSize:14}}>{x.label}</Text>
+                    <Text style={{color:colors.textDim,fontSize:11,marginTop:2}}>{x.sub}</Text>
+                  </View>
+                  <Text style={{color:ARENA_CYAN,fontWeight:'800'}}>?</Text>
+                </PressableScale>
+              ))}
+              <Text style={{color:colors.textDim,fontSize:11,lineHeight:16,marginTop:4}}>
+                Tip: Polls page par vote karo. New anime/VA tournament types backend support ke saath automatically yahan show honge.
+              </Text>
+            </NeonSurface>
+          </FadeInView>
+        ) : null}
 
         {/* Explore this feature */}
         <FadeInView delay={120} style={styles.exploreSection}>
@@ -467,15 +584,22 @@ export default function TournamentsScreen() {
             contentContainerStyle={styles.exploreRow}
           >
             {EXPLORE_ITEMS.map((item, index) => (
-              <FadeInView key={item.key} delay={140 + index * 50} offset={10}>
+              <FadeInView
+                key={item.key}
+                delay={140 + index * 50}
+                offset={10}
+                from={index % 2 ? 'right' : 'left'}
+              >
                 <PressableScale
                   accessibilityLabel={`Explore ${item.label}`}
                   onPress={() => openExplore(item.key)}
+                  tint={item.tint}
                   style={[
                     styles.exploreCard,
                     { backgroundColor: alpha(colors.surface, 0.8), borderColor: alpha(item.tint, 0.45) },
                   ]}
                 >
+                  <InkMarks tint={item.tint} />
                   <View style={[styles.exploreIcon, { backgroundColor: alpha(item.tint, 0.16) }]}>
                     <Text style={styles.exploreEmoji}>{item.icon}</Text>
                   </View>
@@ -553,17 +677,48 @@ const styles = themed(() => ({
   },
   createBtn: {
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: 10,
+    minHeight: 42,
+    justifyContent: 'center',
     borderRadius: borderRadius.md,
     shadowColor: ARENA_MAGENTA,
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 6,
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 3,
   },
   createBtnText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontSize: fontSize.xs,
     fontWeight: '900',
+  },
+  stampSkew: {
+    transform: [{ skewX: '-8deg' }],
+  },
+  inkSpine: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  inkSlash: {
+    position: 'absolute',
+    top: 9,
+    right: 12,
+    height: 2,
+    borderRadius: 1,
+  },
+  heroSlash: {
+    top: 14,
+    right: 22,
+    height: 3,
+  },
+  foilSlash: {
+    position: 'absolute',
+    top: 20,
+    right: 6,
+    width: 46,
+    height: 1,
+    opacity: 0.8,
   },
   heroFrame: {
     marginHorizontal: spacing.md,
@@ -618,6 +773,18 @@ const styles = themed(() => ({
     zIndex: 2,
     padding: spacing.md,
   },
+  featuredRank: {
+    position: 'absolute',
+    right: spacing.sm,
+    bottom: -12,
+    zIndex: 0,
+    transform: [{ skewX: '-8deg' }],
+  },
+  featuredRankText: {
+    color: alpha(ARENA_CYAN, 0.16),
+    fontSize: 76,
+    fontWeight: '900',
+  },
   featuredTop: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -631,7 +798,7 @@ const styles = themed(() => ({
     paddingVertical: 4,
   },
   featuredCountdown: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
@@ -645,7 +812,7 @@ const styles = themed(() => ({
   },
   featuredSubtitle: {
     marginTop: 4,
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
   },
   featuredMetaRow: {
@@ -662,7 +829,7 @@ const styles = themed(() => ({
     backgroundColor: 'rgba(8, 8, 14, 0.55)',
   },
   featuredMetaChipText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0.6,
   },
@@ -677,7 +844,7 @@ const styles = themed(() => ({
     elevation: 6,
   },
   featuredCtaText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontSize: fontSize.xs,
     fontWeight: '900',
   },
@@ -689,14 +856,18 @@ const styles = themed(() => ({
   },
   tabBtn: {
     flex: 1,
+    minHeight: 42,
     paddingVertical: spacing.sm,
+    paddingHorizontal: 6,
     borderRadius: borderRadius.full,
     borderWidth: 1,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   tabBtnText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
+    textAlign: 'center',
   },
   exploreSection: {
     marginTop: spacing.md,
@@ -714,6 +885,7 @@ const styles = themed(() => ({
     paddingHorizontal: spacing.md,
   },
   exploreCard: {
+    position: 'relative',
     width: 190,
     flexDirection: 'row',
     alignItems: 'center',
@@ -732,7 +904,7 @@ const styles = themed(() => ({
   exploreEmoji: { fontSize: 18 },
   exploreCopy: { flex: 1 },
   exploreLabel: { fontSize: fontSize.xs, fontWeight: '800' },
-  exploreSub: { fontSize: 10, marginTop: 2 },
+  exploreSub: { fontSize: 12, marginTop: 2 },
   exploreArrow: { fontSize: 18, fontWeight: '900' },
   cardGrid: {
     paddingHorizontal: spacing.md,
@@ -740,18 +912,9 @@ const styles = themed(() => ({
     marginTop: spacing.md,
   },
   card: {
+    position: 'relative',
     overflow: 'hidden',
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    backgroundColor: alpha(colors.surface, 0.78),
     padding: spacing.md,
-  },
-  cardAccent: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 3,
-    height: '100%',
   },
   cardTop: {
     flexDirection: 'row',
@@ -759,10 +922,10 @@ const styles = themed(() => ({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  countdown: { fontSize: 10, fontWeight: '700' },
+  countdown: { fontSize: 12, fontWeight: '700' },
   cardEyebrow: {
     marginTop: spacing.sm,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1.4,
   },
@@ -798,7 +961,7 @@ const styles = themed(() => ({
   },
   posterKicker: {
     marginTop: 6,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1.2,
   },
@@ -821,7 +984,7 @@ const styles = themed(() => ({
     fontSize: fontSize.md,
     fontWeight: '900',
   },
-  cardCreator: { marginTop: 2, fontSize: 10 },
+  cardCreator: { marginTop: 2, fontSize: 12 },
   countRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
@@ -848,7 +1011,7 @@ const styles = themed(() => ({
     paddingTop: spacing.sm,
     marginTop: spacing.md,
   },
-  footerDate: { fontSize: 10 },
+  footerDate: { fontSize: 12 },
   footerCta: { fontSize: fontSize.xs, fontWeight: '900' },
   emptyBox: {
     marginHorizontal: spacing.md,
@@ -869,5 +1032,5 @@ const styles = themed(() => ({
   },
   emptyEmoji: { fontSize: 36, marginBottom: spacing.sm },
   emptyTitle: { fontSize: fontSize.sm, fontWeight: '800', textAlign: 'center' },
-  emptySub: { fontSize: 11, marginTop: 6, textAlign: 'center' },
+  emptySub: { fontSize: 12, marginTop: 6, textAlign: 'center' },
 }));

@@ -16,7 +16,9 @@ import { useTabBarMetrics } from '../hooks/useTabBarHeight';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../hooks/useTheme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useSocialAuth } from '../hooks/useSocialAuth';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { api } from '../services/api';
 import {
   AnimeOfTheDay,
@@ -29,12 +31,26 @@ import FadeInView from '../components/FadeInView';
 import PressableScale from '../components/PressableScale';
 import AdBanner from '../components/AdBanner';
 import { spacing, fontSize, borderRadius } from '../theme';
+import { alpha, neon, panel } from '../theme/cinematic';
 import { timeAgo } from '../utils/helpers';
-import { openSafeWebUrl } from '../utils/safeLinks';
+import { getScreenCache } from '../utils/screenCache';
+import { useCachedLoader } from '../hooks/useCachedLoader';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const FEATURE_CARD_WIDTH = (SCREEN_WIDTH - spacing.md * 2 - spacing.sm) / 2;
-const WEB_CARD_WIDTH = (SCREEN_WIDTH - spacing.md * 2 - spacing.sm * 3) / 4;
+/** Three readable columns instead of four cramped ones. */
+const WEB_CARD_WIDTH = (SCREEN_WIDTH - spacing.md * 2 - spacing.sm * 2) / 3;
+
+const FUNZONE_CACHE_KEY = 'funzone:bundle:v1';
+const FUNZONE_CACHE_TTL = 3 * 60_000;
+
+type FunZoneBundle = {
+  aotd: AnimeOfTheDay | null;
+  leaders: LeaderboardEntry[];
+  news: NewsItem[];
+  poll: PollItem | null;
+  walls: WallpaperItem[];
+};
 
 type Feature = {
   key: string;
@@ -49,13 +65,12 @@ type Feature = {
 const FEATURES: Feature[] = [
   { key: 'quiz', label: 'Daily Quiz', sub: '5 questions', emoji: '🧠', route: 'Quiz', tint: '#22d3ee' },
   { key: 'plot', label: 'Guess the Plot', sub: '6 tries', emoji: '📖', route: 'Games', params: { mode: 'plot' }, tint: '#a855f7' },
-  { key: 'silhouette', label: 'Silhouette', sub: 'Name them', emoji: '🕵️', route: 'Games', params: { mode: 'silhouette' }, tint: '#f472b6' },
   { key: 'ost', label: 'Guess the OST', sub: 'Music round', emoji: '🎵', route: 'Games', params: { mode: 'ost' }, tint: '#f59e0b' },
-  { key: 'polls', label: 'Community Polls', sub: 'Cast a vote', emoji: '🗳️', route: 'Polls', tint: '#22c55e' },
+  { key: 'polls', label: 'Community Polls', sub: 'Cast a vote', emoji: '📊', route: 'Polls', tint: '#22c55e' },
   { key: 'leaderboard', label: 'Leaderboard', sub: 'Top fans', emoji: '🏆', route: 'Leaderboard', tint: '#eab308' },
-  { key: 'wallpapers', label: 'Wallpapers', sub: '4K anime art', emoji: '🖼️', route: 'Wallpapers', tint: '#38bdf8' },
-  { key: 'ostlist', label: 'OP & ED Vault', sub: 'Openings', emoji: '🎧', route: 'OST', tint: '#fb7185' },
-  { key: 'tvguide', label: 'TV & Streaming', sub: 'Live TV', emoji: '📺', route: 'TVGuide', tint: '#60a5fa' },
+  { key: 'rooms', label: 'Rooms', sub: 'Watch + voice', emoji: '🎬', route: 'Rooms', tint: '#38bdf8' },
+  { key: 'wallpapers', label: 'Wallpapers', sub: 'Anime art', emoji: '🖼️', route: 'Wallpapers', tint: '#60a5fa' },
+  { key: 'spin', label: 'Lucky Spin', sub: 'Daily reward', emoji: '🎁', route: 'Spin', tint: '#f59e0b' },
 ];
 
 /** Small contextual shortcuts to related features that are easy to miss. */
@@ -76,86 +91,24 @@ const EXPLORE_ITEMS: ExploreItem[] = [
   { key: 'forum', icon: '💬', label: 'Community Forum', sub: 'Talk anime with other fans', tint: '#38bdf8', route: 'Forum', tab: true },
 ];
 
-type WebFeature = {
+/** A small, curated set of extras — not the entire catalog. */
+type MoreItem = {
   key: string;
   label: string;
   emoji: string;
-  path: string;
   tint: string;
-  /** Needs the app's signed-in session (messages, watch party rooms). */
+  route: string;
+  params?: Record<string, any>;
   auth?: boolean;
-  /** Opens a native screen instead of the embedded website. */
-  nativeRoute?: string;
-  /** Params passed to the native screen. */
-  nativeParams?: Record<string, any>;
 };
 
-type WebGroup = { key: string; title: string; items: WebFeature[] };
-
-/**
- * Every tile now opens a native screen. Only real external media playback
- * (clip video URLs, watch-party rooms hosted on the website) uses the WebView.
- */
-const WEB_GROUPS: WebGroup[] = [
-  {
-    key: 'social',
-    title: 'Social & Live',
-    items: [
-      { key: 'messages', label: 'Messages', emoji: '💬', path: '/messages', tint: '#22d3ee', auth: true, nativeRoute: 'Messages' },
-      { key: 'watchparty', label: 'Watch Party', emoji: '👥', path: '/watch-party', tint: '#38bdf8', auth: true, nativeRoute: 'WatchParty' },
-      { key: 'vibe', label: 'Vibe', emoji: '📡', path: '/vibe', tint: '#f472b6', nativeRoute: 'Vibe' },
-      { key: 'dna', label: 'Anime DNA', emoji: '🧬', path: '/dna', tint: '#a78bfa', nativeRoute: 'TasteProfile' },
-      { key: 'community', label: 'Community', emoji: '🌐', path: '/community', tint: '#a78bfa', nativeRoute: 'Hub', nativeParams: { kind: 'community', title: 'Community' } },
-      { key: 'clubs', label: 'Clubs', emoji: '🏛️', path: '/clubs', tint: '#f59e0b', auth: true, nativeRoute: 'Hub', nativeParams: { kind: 'clubs', title: 'Clubs' } },
-      { key: 'feed', label: 'Social Feed', emoji: '📰', path: '/feed', tint: '#22c55e', auth: true, nativeRoute: 'Feed' },
-      { key: 'friends', label: 'Friends', emoji: '🤝', path: '/friends', tint: '#ec4899', auth: true, nativeRoute: 'Friends' },
-      { key: 'discover', label: 'Find People', emoji: '🧭', path: '/users/discover', tint: '#22d3ee', auth: true, nativeRoute: 'DiscoverPeople' },
-      { key: 'channels', label: 'Channels', emoji: '📣', path: '/channels', tint: '#f59e0b', auth: true, nativeRoute: 'Channels' },
-      { key: 'stories', label: 'Stories', emoji: '✨', path: '/stories', tint: '#f472b6', auth: true, nativeRoute: 'Stories' },
-      { key: 'notifications', label: 'Alerts', emoji: '🔔', path: '/notifications', tint: '#f97316', auth: true, nativeRoute: 'Notifications' },
-      { key: 'moments', label: 'Moments', emoji: '✨', path: '/moments', tint: '#eab308', nativeRoute: 'Hub', nativeParams: { kind: 'moments', title: 'Moments' } },
-      { key: 'clips', label: 'Clips', emoji: '✂️', path: '/clips', tint: '#8b5cf6', nativeRoute: 'Hub', nativeParams: { kind: 'clips', title: 'Clips' } },
-      { key: 'memes', label: 'Memes', emoji: '😂', path: '/memes', tint: '#facc15', nativeRoute: 'Hub', nativeParams: { kind: 'memes', title: 'Memes' } },
-      { key: 'fanart', label: 'Fan Art', emoji: '🎨', path: '/fanart', tint: '#fb7185', nativeRoute: 'Hub', nativeParams: { kind: 'fanart', title: 'Fan Art' } },
-      { key: 'cosplay', label: 'Cosplay', emoji: '🎭', path: '/cosplay', tint: '#d946ef', nativeRoute: 'Hub', nativeParams: { kind: 'cosplay', title: 'Cosplay' } },
-    ],
-  },
-  {
-    key: 'explore',
-    title: 'Explore & Track',
-    items: [
-      { key: 'top', label: 'Top Anime', emoji: '🔝', path: '/top-anime', tint: '#f97316', nativeRoute: 'Browse', nativeParams: { mode: 'top-rated', title: 'Top Anime' } },
-      { key: 'seasonal', label: 'Seasonal Now', emoji: '🌸', path: '/seasonal', tint: '#22d3ee', nativeRoute: 'Browse', nativeParams: { mode: 'seasonal', title: 'This Season' } },
-      { key: 'calendar', label: 'Anime Calendar', emoji: '🗓️', path: '/calendar', tint: '#3b82f6', nativeRoute: 'Schedule' },
-      { key: 'pulse', label: 'Episode Pulse', emoji: '🔥', path: '/episode-pulse', tint: '#f97316', nativeRoute: 'EpisodePulse' },
-      { key: 'watchorder', label: 'Watch Order', emoji: '🧭', path: '/watch-order', tint: '#10b981' },
-      { key: 'watchlist', label: 'Watchlist', emoji: '📌', path: '/watchlist', tint: '#f43f5e', auth: true, nativeRoute: 'Hub', nativeParams: { kind: 'watchlist', title: 'Watchlist' } },
-      { key: 'tracker', label: 'Season Tracker', emoji: '📊', path: '/seasonal-tracker', tint: '#a855f7' },
-      { key: 'characters', label: 'Characters', emoji: '🎭', path: '/characters', tint: '#fb923c' },
-      { key: 'va', label: 'Voice Actors', emoji: '🎤', path: '/voice-actors', tint: '#fbbf24', nativeRoute: 'Hub', nativeParams: { kind: 'voice-actors', title: 'Voice Actors' } },
-      { key: 'manga', label: 'Manga', emoji: '📚', path: '/manga', tint: '#f87171', nativeRoute: 'Manga' },
-      { key: 'mangarel', label: 'Manga Releases', emoji: '📖', path: '/manga-releases', tint: '#fb7185' },
-      { key: 'lightnovels', label: 'Light Novels', emoji: '📕', path: '/light-novels', tint: '#e879f9' },
-      { key: 'blog', label: 'Blog', emoji: '✍️', path: '/blog', tint: '#0ea5e9', nativeRoute: 'Hub', nativeParams: { kind: 'blog', title: 'Blog' } },
-      { key: 'wiki', label: 'Wiki', emoji: '📜', path: '/wiki', tint: '#84cc16', nativeRoute: 'Hub', nativeParams: { kind: 'wiki', title: 'Wiki' } },
-    ],
-  },
-  {
-    key: 'play',
-    title: 'Games & More',
-    items: [
-      { key: 'wordle', label: 'Anime Wordle', emoji: '🟩', path: '/wordle', tint: '#22c55e', nativeRoute: 'Wordle' },
-      { key: 'tierlist', label: 'Tier List', emoji: '🏆', path: '/tierlist', tint: '#eab308', nativeRoute: 'Hub', nativeParams: { kind: 'tierlist', title: 'Tier Lists' } },
-      { key: 'bingo', label: 'Anime Bingo', emoji: '🎯', path: '/bingo', tint: '#f472b6', nativeRoute: 'Hub', nativeParams: { kind: 'bingo', title: 'Anime Bingo' } },
-      { key: 'challenges', label: 'Challenges', emoji: '🔥', path: '/challenges', tint: '#ef4444', nativeRoute: 'Hub', nativeParams: { kind: 'challenges', title: 'Challenges' } },
-      { key: 'contests', label: 'Contests', emoji: '🥇', path: '/contests', tint: '#f59e0b', nativeRoute: 'Hub', nativeParams: { kind: 'contests', title: 'Contests' } },
-      { key: 'achievements', label: 'Achievements', emoji: '🏅', path: '/achievements', tint: '#facc15', auth: true, nativeRoute: 'Hub', nativeParams: { kind: 'achievements', title: 'Achievements' } },
-      { key: 'merch', label: 'Merch', emoji: '🛍️', path: '/merch', tint: '#34d399', nativeRoute: 'Hub', nativeParams: { kind: 'merch', title: 'Merch' } },
-      { key: 'premium', label: 'Premium', emoji: '💎', path: '/premium', tint: '#60a5fa', nativeRoute: 'Hub', nativeParams: { kind: 'premium', title: 'Premium' } },
-      { key: 'tools', label: 'Tools', emoji: '🛠️', path: '/tools', tint: '#94a3b8', nativeRoute: 'Hub', nativeParams: { kind: 'tools', title: 'Tools' } },
-      { key: 'random', label: 'Surprise Me', emoji: '🎲', path: '/random', tint: '#f472b6', nativeRoute: 'Hub', nativeParams: { kind: 'random', title: 'Surprise Me' } },
-    ],
-  },
+const MORE_ITEMS: MoreItem[] = [
+  { key: 'wordle', label: 'Anime Wordle', emoji: '🟩', tint: '#22c55e', route: 'Wordle' },
+  { key: 'tierlist', label: 'Tier Lists', emoji: '🏆', tint: '#eab308', route: 'Hub', params: { kind: 'tierlist', title: 'Tier Lists' } },
+  { key: 'bingo', label: 'Anime Bingo', emoji: '🎯', tint: '#f472b6', route: 'Hub', params: { kind: 'bingo', title: 'Anime Bingo' } },
+  { key: 'manga', label: 'Manga', emoji: '📚', tint: '#f87171', route: 'Manga' },
+  { key: 'watchparty', label: 'Watch Party', emoji: '👥', tint: '#38bdf8', route: 'WatchParty', auth: true },
+  { key: 'dna', label: 'Anime DNA', emoji: '🧬', tint: '#a78bfa', route: 'TasteProfile' },
 ];
 
 function LivePulse({ color }: { color: string }) {
@@ -183,6 +136,39 @@ function LivePulse({ color }: { color: string }) {
   return <Animated.View style={[styles.liveDot, { backgroundColor: color, opacity, transform: [{ scale }] }]} />;
 }
 
+/** Branded placeholder that keeps a section looking deliberate while data loads. */
+function QuietPanel({
+  icon,
+  title,
+  sub,
+  tint,
+  onPress,
+}: {
+  icon: string;
+  title: string;
+  sub: string;
+  tint: string;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <PressableScale style={styles.quietWrap} onPress={onPress}>
+      <NeonSurface tint={tint} style={styles.quietPanel}>
+        <Text style={styles.quietIcon}>{icon}</Text>
+        <View style={styles.quietCopy}>
+          <Text style={[styles.quietTitle, { color: colors.text }]} numberOfLines={1}>
+            {title}
+          </Text>
+          <Text style={[styles.quietSub, { color: colors.textMuted }]} numberOfLines={2}>
+            {sub}
+          </Text>
+        </View>
+        <Text style={[styles.quietArrow, { color: tint }]}>›</Text>
+      </NeonSurface>
+    </PressableScale>
+  );
+}
+
 export default function FunZoneScreen() {
   const insets = useSafeAreaInsets();
   const { tabBarHeight } = useTabBarMetrics();
@@ -190,14 +176,16 @@ export default function FunZoneScreen() {
   const { colors, isLaunch, isChristmas } = useTheme();
   const tint = isLaunch ? '#22d3ee' : isChristmas ? '#7dd3fc' : colors.primary;
 
-  const [aotd, setAotd] = useState<AnimeOfTheDay | null>(null);
-  const [leaders, setLeaders] = useState<LeaderboardEntry[]>([]);
-  const [news, setNews] = useState<NewsItem[]>([]);
-  const [poll, setPoll] = useState<PollItem | null>(null);
-  const [walls, setWalls] = useState<WallpaperItem[]>([]);
+  const cached = useRef(getScreenCache<FunZoneBundle>(FUNZONE_CACHE_KEY, FUNZONE_CACHE_TTL)).current;
+  const [aotd, setAotd] = useState<AnimeOfTheDay | null>(cached?.aotd ?? null);
+  const [leaders, setLeaders] = useState<LeaderboardEntry[]>(cached?.leaders ?? []);
+  const [news, setNews] = useState<NewsItem[]>(cached?.news ?? []);
+  const [poll, setPoll] = useState<PollItem | null>(cached?.poll ?? null);
+  const [walls, setWalls] = useState<WallpaperItem[]>(cached?.walls ?? []);
   const [refreshing, setRefreshing] = useState(false);
+  const { signedIn } = useSocialAuth();
 
-  const load = useCallback(async () => {
+  const fetchBundle = useCallback(async (): Promise<FunZoneBundle> => {
     const [a, l, n, p, w] = await Promise.allSettled([
       api.fun.animeOfTheDay(),
       api.fun.leaderboard(5, 0),
@@ -206,21 +194,44 @@ export default function FunZoneScreen() {
       api.fun.wallpapers({ sort: 'popular', perPage: 8 }),
     ]);
 
-    if (a.status === 'fulfilled') setAotd(a.value);
-    if (l.status === 'fulfilled') setLeaders(l.value.entries || []);
-    if (n.status === 'fulfilled') setNews((n.value || []).slice(0, 3));
-    if (p.status === 'fulfilled') setPoll(p.value.polls?.[0] || null);
-    if (w.status === 'fulfilled') setWalls(w.value.items || []);
-    setRefreshing(false);
+    return {
+      aotd: a.status === 'fulfilled' ? a.value : null,
+      leaders: l.status === 'fulfilled' ? l.value.entries || [] : [],
+      news: n.status === 'fulfilled' ? (n.value || []).slice(0, 3) : [],
+      poll: p.status === 'fulfilled' ? p.value.polls?.[0] || null : null,
+      walls: w.status === 'fulfilled' ? w.value.items || [] : [],
+    };
   }, []);
 
+  const loadBundle = useCachedLoader<FunZoneBundle>(FUNZONE_CACHE_KEY, fetchBundle, FUNZONE_CACHE_TTL);
+
+  const applyBundle = useCallback((data: FunZoneBundle) => {
+    setAotd(data.aotd);
+    setLeaders(data.leaders);
+    setNews(data.news);
+    setPoll(data.poll);
+    setWalls(data.walls);
+  }, []);
+
+  const load = useCallback(
+    async (force = false) => {
+      try {
+        const { data } = await loadBundle(force);
+        applyBundle(data);
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [applyBundle, loadBundle]
+  );
+
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const onRefresh = () => {
     setRefreshing(true);
-    load();
+    void load(true);
   };
 
   const hero = aotd?.anime;
@@ -236,24 +247,28 @@ export default function FunZoneScreen() {
         }
       >
         {/* Header */}
-        <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-          <View style={styles.headerTop}>
-            <View>
-              <Text style={[styles.kicker, { color: tint }]}>ZYNIVERSE PLAYGROUND</Text>
-              <Text style={[styles.title, { color: colors.text }]}>Fun Zone</Text>
+        <FadeInView delay={20} from="left">
+          <NeonSurface tint={tint} active style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
+            <View pointerEvents="none" style={[styles.heroInkSpine, { backgroundColor: alpha(tint, 0.95) }]} />
+            <View pointerEvents="none" style={[styles.heroInkCut, { backgroundColor: alpha(tint, 0.8) }]} />
+            <View style={styles.headerTop}>
+              <View style={styles.headerCopy}>
+                <Text style={[styles.kicker, { color: tint }]}>ZYNIVERSE PLAYGROUND</Text>
+                <Text style={[styles.title, { color: colors.text }]}>Fun Zone</Text>
+              </View>
+              <View style={[styles.livePill, { borderColor: tint, backgroundColor: `${tint}18` }]}>
+                <LivePulse color={tint} />
+                <Text style={[styles.liveText, { color: tint }]}>LIVE</Text>
+              </View>
             </View>
-            <View style={[styles.livePill, { borderColor: tint, backgroundColor: `${tint}18` }]}>
-              <LivePulse color={tint} />
-              <Text style={[styles.liveText, { color: tint }]}>LIVE</Text>
-            </View>
-          </View>
-          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            Daily picks, games, polls and anime art — all in one place.
-          </Text>
-        </View>
+            <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+              Daily picks, games, polls and anime art — all in one place.
+            </Text>
+          </NeonSurface>
+        </FadeInView>
 
         {/* Explore this feature */}
-        <FadeInView delay={90}>
+        <FadeInView delay={90} from="left">
           <View style={styles.exploreSection}>
             <Text style={[styles.exploreTitle, { color: tint }]}>EXPLORE THIS FEATURE</Text>
             <ScrollView
@@ -270,23 +285,22 @@ export default function FunZoneScreen() {
                       ? navigation.navigate('MainTabs', { screen: item.route })
                       : navigation.navigate(item.route, item.params)
                   }
-                  style={[
-                    styles.exploreCard,
-                    { backgroundColor: colors.surface, borderColor: `${item.tint}55` },
-                  ]}
+                  style={styles.exploreCard}
                 >
-                  <View style={[styles.exploreIcon, { backgroundColor: `${item.tint}22` }]}>
-                    <Text style={styles.exploreEmoji}>{item.icon}</Text>
-                  </View>
-                  <View style={styles.exploreCopy}>
-                    <Text style={[styles.exploreLabel, { color: colors.text }]} numberOfLines={1}>
-                      {item.label}
-                    </Text>
-                    <Text style={[styles.exploreSub, { color: colors.textMuted }]} numberOfLines={2}>
-                      {item.sub}
-                    </Text>
-                  </View>
-                  <Text style={[styles.exploreArrow, { color: tint }]}>›</Text>
+                  <NeonSurface tint={item.tint} style={styles.explorePanel}>
+                    <View style={[styles.exploreIcon, { backgroundColor: alpha(item.tint, 0.14) }]}>
+                      <Text style={styles.exploreEmoji}>{item.icon}</Text>
+                    </View>
+                    <View style={styles.exploreCopy}>
+                      <Text style={[styles.exploreLabel, { color: colors.text }]} numberOfLines={2}>
+                        {item.label}
+                      </Text>
+                      <Text style={[styles.exploreSub, { color: colors.textMuted }]} numberOfLines={2}>
+                        {item.sub}
+                      </Text>
+                    </View>
+                    <Text style={[styles.exploreArrow, { color: tint }]}>›</Text>
+                  </NeonSurface>
                 </PressableScale>
               ))}
             </ScrollView>
@@ -295,7 +309,7 @@ export default function FunZoneScreen() {
 
         {/* Anime of the day */}
         {hero && (
-          <FadeInView delay={40}>
+          <FadeInView delay={40} from="left">
             <PressableScale
               style={styles.heroWrap}
               onPress={() =>
@@ -308,6 +322,8 @@ export default function FunZoneScreen() {
                 imageStyle={{ borderRadius: borderRadius.lg }}
               >
                 <View style={styles.heroShade} />
+                <View pointerEvents="none" style={[styles.heroInkSpine, { backgroundColor: alpha(tint, 0.95) }]} />
+                <View pointerEvents="none" style={[styles.heroInkCut, { backgroundColor: alpha(tint, 0.8) }]} />
                 <View style={styles.heroInner}>
                   <View style={[styles.pickBadge, { backgroundColor: tint }]}>
                     <Text style={styles.pickBadgeText}>🌅 TODAY&apos;S PICK</Text>
@@ -344,74 +360,82 @@ export default function FunZoneScreen() {
         )}
 
         {/* Feature grid */}
-        <FadeInView delay={120}>
+        <FadeInView delay={120} from="left">
           <Text style={[styles.sectionTitle, { color: colors.text }]}>Play &amp; Discover</Text>
           <View style={styles.grid}>
             {FEATURES.map((f, i) => (
-              <FadeInView key={f.key} delay={140 + i * 45} offset={10}>
+              <FadeInView key={f.key} delay={140 + i * 45} offset={10} from="left">
                 <PressableScale
-                  style={[
-                    styles.featureCard,
-                    { width: FEATURE_CARD_WIDTH, backgroundColor: colors.surface, borderColor: colors.border },
-                  ]}
+                  style={[styles.featureCardWrap, { width: FEATURE_CARD_WIDTH }]}
                   onPress={() => navigation.navigate(f.route, f.params)}
                 >
-                  <View style={[styles.featureGlow, { backgroundColor: `${f.tint}22` }]}>
-                    <Text style={styles.featureEmoji}>{f.emoji}</Text>
-                  </View>
-                  <Text style={[styles.featureLabel, { color: colors.text }]} numberOfLines={1}>
-                    {f.label}
-                  </Text>
-                  <Text style={[styles.featureSub, { color: f.tint }]} numberOfLines={1}>
-                    {f.sub}
-                  </Text>
+                  <NeonSurface tint={f.tint} style={styles.featureCard}>
+                    <View style={[styles.featureGlow, { backgroundColor: alpha(f.tint, 0.14) }]}>
+                      <Text style={styles.featureEmoji}>{f.emoji}</Text>
+                    </View>
+                    <Text style={[styles.featureLabel, { color: colors.text }]} numberOfLines={2}>
+                      {f.label}
+                    </Text>
+                    <Text style={[styles.featureSub, { color: f.tint }]} numberOfLines={1}>
+                      {f.sub}
+                    </Text>
+                  </NeonSurface>
                 </PressableScale>
               </FadeInView>
             ))}
           </View>
         </FadeInView>
 
-        {/* Poll preview */}
-        {poll && (
-          <FadeInView delay={200}>
+        {/* Poll preview — always present, never an empty hole */}
+        <FadeInView delay={200} from="left">
+          {poll ? (
             <PressableScale
-              style={[
-                styles.pollCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
+              style={styles.pollCardWrap}
               onPress={() => navigation.navigate('Polls')}
             >
-              <View style={styles.pollHead}>
-                <Text style={[styles.pollKicker, { color: '#22c55e' }]}>🗳️ LIVE POLL</Text>
-                <Text style={[styles.pollCount, { color: colors.textMuted }]}>
-                  {poll._count?.votes || 0} votes
-                </Text>
-              </View>
-              <Text style={[styles.pollTitle, { color: colors.text }]} numberOfLines={2}>
-                {poll.title}
-              </Text>
-              {poll.options.slice(0, 2).map((o) => (
-                <View key={o.id} style={[styles.pollOption, { borderColor: colors.border }]}>
-                  <Text style={[styles.pollOptionText, { color: colors.textMuted }]} numberOfLines={1}>
-                    {o.label}
+              <NeonSurface tint={neon.green} style={styles.pollCard}>
+                <View style={styles.pollHead}>
+                  <Text style={[styles.pollKicker, { color: '#22c55e' }]}>🗳️ LIVE POLL</Text>
+                  <Text style={[styles.pollCount, { color: colors.textMuted }]}>
+                    {poll._count?.votes || 0} votes
                   </Text>
                 </View>
-              ))}
-              <Text style={[styles.tapHint, { color: '#22c55e' }]}>Tap to vote →</Text>
+                <Text style={[styles.pollTitle, { color: colors.text }]} numberOfLines={3}>
+                  {poll.title}
+                </Text>
+                {poll.options.slice(0, 2).map((o) => (
+                  <View key={o.id} style={[styles.pollOption, { borderColor: colors.border }]}>
+                    <Text style={[styles.pollOptionText, { color: colors.textMuted }]} numberOfLines={2}>
+                      {o.label}
+                    </Text>
+                  </View>
+                ))}
+                <Text style={[styles.tapHint, { color: '#22c55e' }]}>Tap to vote →</Text>
+              </NeonSurface>
             </PressableScale>
-          </FadeInView>
-        )}
+          ) : (
+            <View style={styles.pollCardWrap}>
+              <QuietPanel
+                icon="🗳️"
+                title="The next poll is warming up"
+                sub="Open Polls to see the latest community vote — or come back in a bit."
+                tint={neon.green}
+                onPress={() => navigation.navigate('Polls')}
+              />
+            </View>
+          )}
+        </FadeInView>
 
         {/* Leaderboard preview */}
-        {leaders.length > 0 && (
-          <FadeInView delay={240}>
-            <View style={styles.sectionHeadRow}>
-              <Text style={[styles.sectionTitle, { color: colors.text }]}>Top Fans</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('Leaderboard')}>
-                <Text style={[styles.seeAll, { color: tint }]}>See all →</Text>
-              </TouchableOpacity>
-            </View>
-            <View style={[styles.board, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <FadeInView delay={240} from="left">
+          <View style={styles.sectionHeadRow}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Top Fans</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('Leaderboard')}>
+              <Text style={[styles.seeAll, { color: tint }]}>See all →</Text>
+            </TouchableOpacity>
+          </View>
+          {leaders.length > 0 ? (
+            <NeonSurface tint={tint} style={styles.board}>
               {leaders.slice(0, 3).map((entry, i) => (
                 <View
                   key={entry.userId}
@@ -430,30 +454,38 @@ export default function FunZoneScreen() {
                       </Text>
                     </View>
                   )}
-                  <View style={{ flex: 1 }}>
+                  <View style={styles.boardCopy}>
                     <Text style={[styles.boardName, { color: colors.text }]} numberOfLines={1}>
                       {entry.username}
                     </Text>
-                    <Text style={[styles.boardMeta, { color: colors.textMuted }]}>
+                    <Text style={[styles.boardMeta, { color: colors.textMuted }]} numberOfLines={1}>
                       Lv {entry.level} · {entry.achievements} badges
                     </Text>
                   </View>
                   <Text style={[styles.points, { color: tint }]}>{entry.points.toLocaleString()}</Text>
                 </View>
               ))}
-            </View>
-          </FadeInView>
-        )}
+            </NeonSurface>
+          ) : (
+            <QuietPanel
+              icon="🏆"
+              title="First spot is still open"
+              sub="Play quizzes and games to climb the fan leaderboard."
+              tint={tint}
+              onPress={() => navigation.navigate('Leaderboard')}
+            />
+          )}
+        </FadeInView>
 
         {/* Wallpaper strip */}
-        {walls.length > 0 && (
-          <FadeInView delay={280}>
-            <View style={styles.sectionHeadRow}>
-              <Text style={[styles.sectionTitle, { color: colors.text }]}>Wallpaper Drop</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('Wallpapers')}>
-                <Text style={[styles.seeAll, { color: tint }]}>Browse →</Text>
-              </TouchableOpacity>
-            </View>
+        <FadeInView delay={280} from="left">
+          <View style={styles.sectionHeadRow}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Wallpaper Drop</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('Wallpapers')}>
+              <Text style={[styles.seeAll, { color: tint }]}>Browse →</Text>
+            </TouchableOpacity>
+          </View>
+          {walls.length > 0 ? (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -477,19 +509,27 @@ export default function FunZoneScreen() {
                 </PressableScale>
               ))}
             </ScrollView>
-          </FadeInView>
-        )}
+          ) : (
+            <QuietPanel
+              icon="🖼️"
+              title="Fresh walls are on the way"
+              sub="Browse the current anime art collection while the next drop lands."
+              tint="#38bdf8"
+              onPress={() => navigation.navigate('Wallpapers')}
+            />
+          )}
+        </FadeInView>
 
         {/* News preview */}
-        {news.length > 0 && (
-          <FadeInView delay={320}>
-            <View style={styles.sectionHeadRow}>
-              <Text style={[styles.sectionTitle, { color: colors.text }]}>Fresh News</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('News')}>
-                <Text style={[styles.seeAll, { color: tint }]}>More →</Text>
-              </TouchableOpacity>
-            </View>
-            {news.map((n, i) => (
+        <FadeInView delay={320} from="left">
+          <View style={styles.sectionHeadRow}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Fresh News</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('News')}>
+              <Text style={[styles.seeAll, { color: tint }]}>More →</Text>
+            </TouchableOpacity>
+          </View>
+          {news.length > 0 ? (
+            news.map((n, i) => (
               <PressableScale
                 key={n.id || i}
                 onPress={() => navigation.navigate('News')}
@@ -502,7 +542,7 @@ export default function FunZoneScreen() {
                     <Text style={{ fontSize: 20 }}>📰</Text>
                   </View>
                 )}
-                <View style={{ flex: 1 }}>
+                <View style={styles.newsCopy}>
                   <Text style={[styles.newsTitle, { color: colors.text }]} numberOfLines={2}>
                     {n.title}
                   </Text>
@@ -511,13 +551,21 @@ export default function FunZoneScreen() {
                   </Text>
                 </View>
               </PressableScale>
-            ))}
-          </FadeInView>
-        )}
+            ))
+          ) : (
+            <QuietPanel
+              icon="📰"
+              title="News desk is quiet today"
+              sub="Open the news feed for the latest anime headlines and updates."
+              tint={tint}
+              onPress={() => navigation.navigate('News')}
+            />
+          )}
+        </FadeInView>
 
-        {/* Live & streaming */}
-        <FadeInView delay={340}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>Now Streaming</Text>
+        {/* Schedule & clips */}
+        <FadeInView delay={340} from="left">
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Watch & Listen</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -526,12 +574,12 @@ export default function FunZoneScreen() {
             {[
               {
                 key: 'tv',
-                title: 'Live TV',
-                sub: 'Channels · DTH · Live TV',
+                title: 'TV Schedule',
+                sub: 'Channels · airings · schedule',
                 emoji: '📺',
                 tint: '#ef4444',
                 onPress: () => navigation.navigate('TVGuide'),
-                live: true,
+                live: false,
               },
               {
                 key: 'reels',
@@ -555,77 +603,77 @@ export default function FunZoneScreen() {
               <PressableScale
                 key={card.key}
                 onPress={card.onPress}
-                style={[
-                  styles.streamCard,
-                  { backgroundColor: colors.surface, borderColor: `${card.tint}55` },
-                ]}
+                style={styles.streamCardWrap}
               >
-                <View style={[styles.streamGlow, { backgroundColor: `${card.tint}22` }]}>
-                  <Text style={styles.streamEmoji}>{card.emoji}</Text>
-                </View>
-                {card.live && (
-                  <View style={styles.streamLiveRow}>
-                    <LivePulse color={card.tint} />
-                    <Text style={[styles.streamLiveText, { color: card.tint }]}>LIVE</Text>
+                <NeonSurface tint={card.tint} style={styles.streamCard}>
+                  <View style={[styles.streamGlow, { backgroundColor: alpha(card.tint, 0.14) }]}>
+                    <Text style={styles.streamEmoji}>{card.emoji}</Text>
                   </View>
-                )}
-                <Text style={[styles.streamTitle, { color: colors.text }]} numberOfLines={1}>
-                  {card.title}
-                </Text>
-                <Text style={[styles.streamSub, { color: card.tint }]} numberOfLines={1}>
-                  {card.sub}
-                </Text>
+                  {card.live && (
+                    <View style={styles.streamLiveRow}>
+                      <LivePulse color={card.tint} />
+                      <Text style={[styles.streamLiveText, { color: card.tint }]}>LIVE</Text>
+                    </View>
+                  )}
+                  <Text style={[styles.streamTitle, { color: colors.text }]} numberOfLines={1}>
+                    {card.title}
+                  </Text>
+                  <Text style={[styles.streamSub, { color: card.tint }]} numberOfLines={2}>
+                    {card.sub}
+                  </Text>
+                </NeonSurface>
               </PressableScale>
             ))}
           </ScrollView>
         </FadeInView>
 
-        {/* More from the website */}
-        <FadeInView delay={380}>
+        {/* Curated extras — the full catalog lives in All Features. */}
+        <FadeInView delay={380} from="left">
           <View style={styles.sectionHeadRow}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>More from ZyniVerse</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>More ways to play</Text>
+            <Text style={[styles.sectionHint, { color: colors.textMuted }]}>Hand-picked extras</Text>
           </View>
 
-          {WEB_GROUPS.map((group, gi) => (
-            <View key={group.key}>
-              <Text style={[styles.webGroupTitle, { color: colors.textMuted }]}>
-                {group.title}
-              </Text>
-              <View style={styles.webGrid}>
-                {group.items.map((f, i) => (
-                  <FadeInView key={f.key} delay={400 + gi * 120 + i * 25} offset={8}>
-                    <PressableScale
-                      style={[
-                        styles.webCard,
-                        { width: WEB_CARD_WIDTH, backgroundColor: colors.surface, borderColor: colors.border },
-                      ]}
-                      onPress={() =>
-                        f.nativeRoute
-                          ? navigation.navigate(f.nativeRoute, f.nativeParams)
-                          : openSafeWebUrl(f.path, '/')
+          <View style={styles.webGrid}>
+            {MORE_ITEMS.map((item, i) => {
+              const locked = !!item.auth && !signedIn;
+              return (
+                <FadeInView key={item.key} delay={400 + i * 40} offset={8} from="left">
+                  <PressableScale
+                    style={[styles.webCardWrap, { width: WEB_CARD_WIDTH }]}
+                    onPress={() => {
+                      if (locked) {
+                        navigation.navigate('Login');
+                        return;
                       }
-                    >
-                      <Text style={styles.webEmoji}>{f.emoji}</Text>
+                      navigation.navigate(item.route, item.params);
+                    }}
+                  >
+                    <NeonSurface tint={item.tint} style={styles.webCard}>
+                      {locked ? (
+                        <View style={[styles.webLock, { backgroundColor: `${tint}26` }]}>
+                          <Text style={styles.webLockText}>🔒</Text>
+                        </View>
+                      ) : null}
+                      <Text style={styles.webEmoji}>{item.emoji}</Text>
                       <Text style={[styles.webLabel, { color: colors.text }]} numberOfLines={2}>
-                        {f.label}
+                        {item.label}
                       </Text>
-                      <View style={[styles.webDot, { backgroundColor: f.tint }]} />
-                    </PressableScale>
-                  </FadeInView>
-                ))}
-              </View>
-            </View>
-          ))}
+                      <View style={[styles.webDot, { backgroundColor: item.tint }]} />
+                    </NeonSurface>
+                  </PressableScale>
+                </FadeInView>
+              );
+            })}
+          </View>
 
           <PressableScale
             style={[styles.openSiteBtn, { borderColor: tint, backgroundColor: `${tint}14` }]}
-            onPress={() => openSafeWebUrl('/')}
+            onPress={() => navigation.navigate('AllFeatures')}
           >
-            <Text style={[styles.openSiteText, { color: tint }]}>
-              🌐 Open zyverse.in in your browser
-            </Text>
+            <Text style={[styles.openSiteText, { color: tint }]}>Browse all features →</Text>
             <Text style={[styles.openSiteSub, { color: colors.textMuted }]}>
-              Every feature in this app is native — the browser is only for extras
+              Every screen, tool and guide in one searchable place
             </Text>
           </PressableScale>
         </FadeInView>
@@ -637,6 +685,24 @@ export default function FunZoneScreen() {
 }
 
 const styles = StyleSheet.create({
+  // Every panel now wraps its own content instead of sitting behind it.
+  heroInkSpine: {
+    position: 'absolute',
+    top: panel.notch,
+    bottom: panel.notch,
+    left: 0,
+    width: panel.spine,
+    borderRadius: panel.spine,
+  },
+  heroInkCut: {
+    position: 'absolute',
+    top: 14,
+    right: 5,
+    width: 22,
+    height: 1.5,
+    borderRadius: 1,
+    transform: [{ rotate: `${panel.slash}deg` }],
+  },
   header: {
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,
@@ -645,12 +711,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  headerCopy: {
+    flex: 1,
+    minWidth: 0,
   },
   kicker: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
     letterSpacing: 2,
-    marginBottom: 2,
+    marginBottom: 3,
   },
   title: {
     fontSize: 32,
@@ -678,13 +749,14 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   exploreCard: {
-    width: 210,
+    width: 232,
+  },
+  explorePanel: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     padding: spacing.sm + 2,
+    minHeight: 78,
   },
   exploreIcon: {
     width: 38,
@@ -694,9 +766,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   exploreEmoji: { fontSize: 19 },
-  exploreCopy: { flex: 1 },
-  exploreLabel: { fontSize: 13, fontWeight: '800' },
-  exploreSub: { fontSize: 10, marginTop: 2, lineHeight: 14 },
+  exploreCopy: { flex: 1, minWidth: 0 },
+  exploreLabel: { fontSize: 14, fontWeight: '800', lineHeight: 18 },
+  exploreSub: { fontSize: 12, marginTop: 3, lineHeight: 16 },
   exploreArrow: { fontSize: 20, fontWeight: '700' },
   livePill: {
     flexDirection: 'row',
@@ -714,7 +786,7 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   liveText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 1.2,
   },
@@ -742,8 +814,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   pickBadgeText: {
-    color: '#08090f',
-    fontSize: 10,
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0.6,
   },
@@ -755,7 +827,7 @@ const styles = StyleSheet.create({
   },
   heroMeta: {
     color: 'rgba(255,255,255,0.85)',
-    fontSize: fontSize.xs,
+    fontSize: 13,
     marginTop: 4,
   },
   genreRow: {
@@ -773,12 +845,13 @@ const styles = StyleSheet.create({
   },
   genreText: {
     color: '#ffffff',
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '600',
   },
   whyText: {
     color: 'rgba(255,255,255,0.72)',
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 16,
     marginTop: 4,
     fontStyle: 'italic',
   },
@@ -796,25 +869,88 @@ const styles = StyleSheet.create({
     marginRight: spacing.md,
   },
   seeAll: {
-    fontSize: fontSize.xs,
+    fontSize: 13,
     fontWeight: '700',
+  },
+  sectionHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginRight: spacing.md,
+    marginTop: spacing.lg,
+  },
+  quietWrap: {
+    marginHorizontal: spacing.md,
+  },
+  quietPanel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: spacing.md,
+    minHeight: 78,
+  },
+  quietIcon: {
+    fontSize: 24,
+  },
+  quietCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  quietTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    lineHeight: 19,
+  },
+  quietSub: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 3,
+  },
+  quietArrow: {
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  featureSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: borderRadius.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  featureSearchIcon: {
+    fontSize: 15,
+  },
+  featureSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  featureClear: {
+    fontSize: 14,
+    fontWeight: '800',
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
+  },
+  featureCardWrap: {
+    marginBottom: spacing.xs,
   },
   streamRow: {
     paddingHorizontal: spacing.md,
     gap: spacing.sm,
     paddingBottom: spacing.xs,
   },
+  streamCardWrap: {},
   streamCard: {
-    width: 156,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
+    width: 182,
     padding: spacing.md,
-    minHeight: 132,
+    minHeight: 144,
   },
   streamGlow: {
     width: 42,
@@ -826,23 +962,34 @@ const styles = StyleSheet.create({
   },
   streamEmoji: { fontSize: 20 },
   streamLiveRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 2 },
-  streamLiveText: { fontSize: 8, fontWeight: '900', letterSpacing: 1 },
-  streamTitle: { fontSize: fontSize.sm, fontWeight: '800' },
-  streamSub: { fontSize: 10, fontWeight: '700', marginTop: 2 },
+  streamLiveText: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  streamTitle: { fontSize: fontSize.sm, fontWeight: '800', lineHeight: 19 },
+  streamSub: { fontSize: 12, fontWeight: '700', marginTop: 4, lineHeight: 16 },
   webGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     paddingHorizontal: spacing.md,
     gap: spacing.sm,
   },
-  webGroupTitle: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
+  webGroupHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
     marginTop: spacing.md,
     marginBottom: spacing.xs,
-    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
+  },
+  webGroupTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    flexShrink: 1,
+  },
+  webGroupToggle: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   openSiteBtn: {
     marginTop: spacing.lg,
@@ -854,25 +1001,34 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   openSiteText: { fontSize: fontSize.sm, fontWeight: '800' },
-  openSiteSub: { fontSize: 10, textAlign: 'center' },
+  openSiteSub: { fontSize: 12, textAlign: 'center', lineHeight: 17 },
+  webCardWrap: {},
   webCard: {
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: 6,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
     alignItems: 'center',
-    minHeight: 84,
+    minHeight: 110,
     justifyContent: 'center',
   },
-  webEmoji: { fontSize: 22, marginBottom: 4 },
-  webLabel: { fontSize: 10, fontWeight: '700', textAlign: 'center', lineHeight: 13 },
-  webDot: { width: 14, height: 2, borderRadius: 1, marginTop: 6 },
+  webLock: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  webLockText: {
+    fontSize: 12,
+  },
+  webEmoji: { fontSize: 22, marginBottom: 6 },
+  webLabel: { fontSize: 12, fontWeight: '700', textAlign: 'center', lineHeight: 16 },
+  webDot: { width: 14, height: 2, borderRadius: 1, marginTop: 8 },
   featureCard: {
-    width: 160,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     padding: spacing.md,
-    margin: spacing.xs + 2,
+    minHeight: 126,
   },
   featureGlow: {
     width: 42,
@@ -888,17 +1044,19 @@ const styles = StyleSheet.create({
   featureLabel: {
     fontSize: fontSize.sm,
     fontWeight: '800',
+    lineHeight: 19,
   },
   featureSub: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
-    marginTop: 2,
+    marginTop: 4,
+    lineHeight: 14,
   },
-  pollCard: {
+  pollCardWrap: {
     marginHorizontal: spacing.md,
     marginTop: spacing.lg,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
+  },
+  pollCard: {
     padding: spacing.md,
   },
   pollHead: {
@@ -908,12 +1066,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   pollKicker: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '900',
     letterSpacing: 1,
   },
   pollCount: {
-    fontSize: 10,
+    fontSize: 12,
   },
   pollTitle: {
     fontSize: fontSize.md,
@@ -931,20 +1089,24 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
   },
   tapHint: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     marginTop: 2,
   },
   board: {
     marginHorizontal: spacing.md,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
   },
   boardRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 10,
+    gap: spacing.sm,
+  },
+  boardCopy: {
+    flex: 1,
+    minWidth: 0,
   },
   medal: {
     width: 26,
@@ -965,8 +1127,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   boardMeta: {
-    fontSize: 10,
-    marginTop: 1,
+    fontSize: 12,
+    marginTop: 2,
   },
   points: {
     fontSize: fontSize.sm,
@@ -993,7 +1155,7 @@ const styles = StyleSheet.create({
     right: 8,
     bottom: 8,
     color: '#fff',
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
   },
   newsRow: {
@@ -1011,13 +1173,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  newsCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
   newsTitle: {
     fontSize: fontSize.sm,
     fontWeight: '700',
     lineHeight: 18,
   },
   newsMeta: {
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 3,
   },
 });

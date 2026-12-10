@@ -6,27 +6,31 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { motion } from '../theme/cinematic';
 
 interface Props {
   children: React.ReactNode;
-  /** Milliseconds to wait before the animation starts. */
+  /** Milliseconds to wait before the panel snaps in. */
   delay?: number;
   duration?: number;
-  /** Vertical travel distance in pixels. */
+  /** Travel distance in pixels for the panel wipe. */
   offset?: number;
+  /** Direction the ink wipe enters from. */
+  from?: 'left' | 'right' | 'up';
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * Small entrance animation used across the app so content fades and lifts
- * into place instead of popping in. Uses the native driver, so it stays
- * smooth even while lists are loading images.
+ * Ink → Neon panel reveal. Content does not just fade: it slides in like a
+ * manga panel being dropped onto the page, with a small ink-skew that settles.
+ * Reduced-motion users get the final state immediately.
  */
 export default function FadeInView({
   children,
   delay = 0,
-  duration = 500,
-  offset = 14,
+  duration = motion.base,
+  offset = 18,
+  from = 'left',
   style,
 }: Props) {
   const progress = useRef(new Animated.Value(0)).current;
@@ -46,6 +50,20 @@ export default function FadeInView({
     }).start();
   }, [progress, delay, duration, reducedMotion]);
 
+  const travel = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [from === 'right' ? offset : from === 'up' ? 0 : -offset, 0],
+  });
+  const lift = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [from === 'up' ? offset : 0, 0],
+  });
+  const skew = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [from === 'right' ? '-2.5deg' : '2.5deg', '0deg'],
+  });
+  const spread = progress.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] });
+
   return (
     <Animated.View
       style={[
@@ -53,12 +71,10 @@ export default function FadeInView({
         {
           opacity: progress,
           transform: [
-            {
-              translateY: progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [offset, 0],
-              }),
-            },
+            { translateX: travel },
+            { translateY: lift },
+            { scale: spread },
+            { skewX: skew },
           ],
         },
       ]}

@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -17,6 +18,9 @@ import { useTheme } from '../hooks/useTheme';
 import { spacing, fontSize, borderRadius } from '../theme';
 import { api, ChatUserRef, FriendRequestRow } from '../services/api';
 import { absoluteAvatarUrl } from '../utils/helpers';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
 
 type Tab = 'friends' | 'pending' | 'sent';
 const TABS: { key: Tab; label: string }[] = [
@@ -128,82 +132,86 @@ export default function FriendsScreen() {
     );
   };
 
-  const renderFriend = ({ item }: { item: ChatUserRef }) => (
-    <View style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <TouchableOpacity
-        style={styles.identity}
-        onPress={() => navigation.navigate('UserProfile', { username: item.username })}
-        activeOpacity={0.8}
-      >
-        <Avatar user={item} />
-        <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-          {item.username}
-        </Text>
-      </TouchableOpacity>
-      <View style={styles.actions}>
-        <TouchableOpacity
-          style={[styles.smallBtn, { backgroundColor: `${colors.primary}1f` }]}
-          onPress={() => openChat(item)}
-        >
-          <Text style={[styles.smallBtnText, { color: colors.primary }]}>💬</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.smallBtn, { backgroundColor: `${colors.border}` }]}
-          onPress={() => remove(item)}
-          disabled={busy === item.id}
-        >
-          <Text style={[styles.smallBtnText, { color: colors.textMuted }]}>✕</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-
-  const renderRequest = ({ item }: { item: FriendRequestRow }) => {
-    const user = item.sender || item.receiver;
-    return (
-      <View style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+  const renderFriend = ({ item, index }: { item: ChatUserRef; index: number }) => (
+    <FadeInView delay={Math.min(index * 40, 320)} offset={10}>
+      <NeonSurface tint={colors.primary} style={styles.row}>
         <TouchableOpacity
           style={styles.identity}
-          onPress={() => user && navigation.navigate('UserProfile', { username: user.username })}
+          onPress={() => navigation.navigate('UserProfile', { username: item.username })}
           activeOpacity={0.8}
         >
-          <Avatar user={user} />
+          <Avatar user={item} />
           <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-            {user?.username || 'User'}
+            {item.username}
           </Text>
         </TouchableOpacity>
-        {tab === 'pending' ? (
-          <View style={styles.actions}>
-            <TouchableOpacity
-              style={[styles.pillBtn, { backgroundColor: colors.primary }]}
-              onPress={() => respond(item, true)}
-              disabled={busy === item.id}
-            >
-              {busy === item.id ? (
-                <ActivityIndicator size="small" color="#0a0a0f" />
-              ) : (
-                <Text style={styles.pillText}>Accept</Text>
-              )}
-            </TouchableOpacity>
+        <View style={styles.actions}>
+          <TouchableOpacity
+            style={[styles.smallBtn, { backgroundColor: `${colors.primary}1f` }]}
+            onPress={() => openChat(item)}
+          >
+            <Text style={[styles.smallBtnText, { color: colors.primary }]}>💬</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.smallBtn, { backgroundColor: `${colors.border}` }]}
+            onPress={() => remove(item)}
+            disabled={busy === item.id}
+          >
+            <Text style={[styles.smallBtnText, { color: colors.textMuted }]}>✕</Text>
+          </TouchableOpacity>
+        </View>
+      </NeonSurface>
+    </FadeInView>
+  );
+
+  const renderRequest = ({ item, index }: { item: FriendRequestRow; index: number }) => {
+    const user = item.sender || item.receiver;
+    return (
+      <FadeInView delay={Math.min(index * 40, 320)} offset={10}>
+        <NeonSurface tint={colors.primary} style={styles.row}>
+          <TouchableOpacity
+            style={styles.identity}
+            onPress={() => user && navigation.navigate('UserProfile', { username: user.username })}
+            activeOpacity={0.8}
+          >
+            <Avatar user={user} />
+            <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+              {user?.username || 'User'}
+            </Text>
+          </TouchableOpacity>
+          {tab === 'pending' ? (
+            <View style={styles.actions}>
+              <TouchableOpacity
+                style={[styles.pillBtn, { backgroundColor: colors.primary }]}
+                onPress={() => respond(item, true)}
+                disabled={busy === item.id}
+              >
+                {busy === item.id ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.pillText}>Accept</Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.pillBtnOutline, { borderColor: colors.border }]}
+                onPress={() => respond(item, false)}
+                disabled={busy === item.id}
+              >
+                <Text style={[styles.pillTextOutline, { color: colors.textMuted }]}>Decline</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
             <TouchableOpacity
               style={[styles.pillBtnOutline, { borderColor: colors.border }]}
-              onPress={() => respond(item, false)}
-              disabled={busy === item.id}
+              onPress={() => {
+                if (user) api.friends.remove(user.id).then(load).catch(() => {});
+              }}
             >
-              <Text style={[styles.pillTextOutline, { color: colors.textMuted }]}>Decline</Text>
+              <Text style={[styles.pillTextOutline, { color: colors.textMuted }]}>Cancel</Text>
             </TouchableOpacity>
-          </View>
-        ) : (
-          <TouchableOpacity
-            style={[styles.pillBtnOutline, { borderColor: colors.border }]}
-            onPress={() => {
-              if (user) api.friends.remove(user.id).then(load).catch(() => {});
-            }}
-          >
-            <Text style={[styles.pillTextOutline, { color: colors.textMuted }]}>Cancel</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+          )}
+        </NeonSurface>
+      </FadeInView>
     );
   };
 
@@ -211,6 +219,7 @@ export default function FriendsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={colors.primary} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader title="Friends" emoji="🤝" subtitle="Your anime circle" />
 
       <View style={styles.tabs}>
@@ -218,20 +227,14 @@ export default function FriendsScreen() {
           const active = tab === t.key;
           const count = t.key === 'friends' ? friends.length : t.key === 'pending' ? pending.length : sent.length;
           return (
-            <TouchableOpacity
-              key={t.key}
-              style={[
-                styles.tab,
-                { borderColor: colors.border },
-                active && { backgroundColor: colors.primary, borderColor: colors.primary },
-              ]}
-              onPress={() => setTab(t.key)}
-            >
-              <Text style={[styles.tabText, { color: active ? '#0a0a0f' : colors.textMuted }]}>
-                {t.label}
-                {count > 0 ? ` · ${count}` : ''}
-              </Text>
-            </TouchableOpacity>
+            <NeonSurface key={t.key} tint={colors.primary} active={active} style={styles.tabPanel}>
+              <TouchableOpacity style={styles.tab} onPress={() => setTab(t.key)}>
+                <Text style={[styles.tabText, { color: active ? '#0a0a0f' : colors.textMuted }]}>
+                  {t.label}
+                  {count > 0 ? ` · ${count}` : ''}
+                </Text>
+              </TouchableOpacity>
+            </NeonSurface>
           );
         })}
       </View>
@@ -239,7 +242,7 @@ export default function FriendsScreen() {
       {loading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl }} />
       ) : (
-        <FlatList
+        <FlatList {...LIST_PERF}
           data={data as any[]}
           keyExtractor={(item: any) => item.id}
           contentContainerStyle={{ padding: spacing.md, paddingBottom: insets.bottom + spacing.xxl }}
@@ -284,15 +287,14 @@ export default function FriendsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   tabs: { flexDirection: 'row', gap: 8, paddingHorizontal: spacing.md, marginTop: spacing.sm },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: borderRadius.full, borderWidth: 1 },
-  tabText: { fontSize: 11, fontWeight: '800' },
+  tabPanel: { flex: 1 },
+  tab: { alignItems: 'center', paddingVertical: 8 },
+  tabText: { fontSize: 12, fontWeight: '800' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
     padding: spacing.sm,
     marginBottom: spacing.sm,
   },
@@ -304,16 +306,16 @@ const styles = StyleSheet.create({
   smallBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   smallBtnText: { fontSize: 14, fontWeight: '800' },
   pillBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: borderRadius.full },
-  pillText: { fontSize: 11, fontWeight: '900', color: '#0a0a0f' },
+  pillText: { fontSize: 12, fontWeight: '900', color: '#FFFFFF' },
   pillBtnOutline: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: borderRadius.full, borderWidth: 1 },
-  pillTextOutline: { fontSize: 11, fontWeight: '800' },
+  pillTextOutline: { fontSize: 12, fontWeight: '800' },
   findBtn: {
     marginTop: spacing.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: 10,
     borderRadius: borderRadius.full,
   },
-  findBtnText: { color: '#0a0a0f', fontSize: fontSize.xs, fontWeight: '900' },
+  findBtnText: { color: '#FFFFFF', fontSize: fontSize.xs, fontWeight: '900' },
   emptyBox: { alignItems: 'center', marginTop: spacing.xxl },
   emptyEmoji: { fontSize: 40, marginBottom: spacing.sm },
   empty: { fontSize: fontSize.sm, fontWeight: '700', textAlign: 'center' },

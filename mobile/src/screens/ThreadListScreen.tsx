@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -10,7 +11,7 @@ import {
 } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
+import { colors, themed, spacing, fontSize } from '../theme';
 import { useTheme } from '../hooks/useTheme';
 import { api } from '../services/api';
 import { ForumThread } from '../types';
@@ -19,6 +20,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorView from '../components/ErrorView';
 import FadeInView from '../components/FadeInView';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { SocialAvatar, UserName } from '../components/social/SocialBits';
 
 type SortKey = 'recent' | 'popular' | 'top';
@@ -98,7 +100,7 @@ export default function ThreadListScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: themeColors.background }}>
       <AmbientGlow tint={themeColors.primary || '#22d3ee'} tintAlt="#a855f7" intensity={0.7} />
-      <FlatList
+      <FlatList {...LIST_PERF}
       data={threads}
       keyExtractor={(item) => item.id}
       style={[styles.container, { backgroundColor: 'transparent' }]}
@@ -113,15 +115,17 @@ export default function ThreadListScreen() {
         <View>
           {animeTitle ? (
             <FadeInView delay={0}>
-              <TouchableOpacity
-                style={styles.animeBanner}
-                onPress={() => navigation.navigate('AnimeDetail', { id: animeId, title: animeTitle })}
-              >
-                <Text style={styles.animeBannerText} numberOfLines={1}>
-                  Discussions about {animeTitle}
-                </Text>
-                <Text style={styles.animeBannerArrow}>→</Text>
-              </TouchableOpacity>
+              <NeonSurface tint={themeColors.primary || '#22d3ee'} style={styles.animeBanner}>
+                <TouchableOpacity
+                  style={styles.animeBannerPress}
+                  onPress={() => navigation.navigate('AnimeDetail', { id: animeId, title: animeTitle })}
+                >
+                  <Text style={styles.animeBannerText} numberOfLines={1}>
+                    Discussions about {animeTitle}
+                  </Text>
+                  <Text style={styles.animeBannerArrow}>→</Text>
+                </TouchableOpacity>
+              </NeonSurface>
             </FadeInView>
           ) : null}
           <FadeInView delay={60} style={styles.headerRow}>
@@ -130,15 +134,18 @@ export default function ThreadListScreen() {
               {SORTS.map((s) => {
                 const active = sort === s.key;
                 return (
-                  <TouchableOpacity
+                  <NeonSurface
                     key={s.key}
-                    style={[styles.sortChip, active && styles.sortChipActive]}
-                    onPress={() => setSort(s.key)}
+                    tint={themeColors.primary || '#22d3ee'}
+                    active={active}
+                    style={styles.sortChipPanel}
                   >
-                    <Text style={[styles.sortText, active && styles.sortTextActive]}>
-                      {s.label}
-                    </Text>
-                  </TouchableOpacity>
+                    <TouchableOpacity style={styles.sortChip} onPress={() => setSort(s.key)}>
+                      <Text style={[styles.sortText, active && styles.sortTextActive]}>
+                        {s.label}
+                      </Text>
+                    </TouchableOpacity>
+                  </NeonSurface>
                 );
               })}
             </View>
@@ -149,39 +156,41 @@ export default function ThreadListScreen() {
         const postCount = item.postCount ?? item._count?.posts ?? 0;
         return (
           <FadeInView delay={Math.min(index * 40, 320)} offset={12} duration={340}>
-            <TouchableOpacity
-              style={styles.threadCard}
-              activeOpacity={0.8}
-              onPress={() =>
-                navigation.navigate('ThreadDetail', { id: item.id, title: item.title })
-              }
-            >
-              <View style={styles.threadTop}>
-                <Text style={styles.threadCategory}>
-                  {item.category?.name || 'General'}
-                </Text>
-                {item.isPinned ? <Text style={styles.pinned}>📌</Text> : null}
-                {item.isLocked ? <Text style={styles.locked}>🔒</Text> : null}
-              </View>
-              <Text style={styles.threadTitle} numberOfLines={2}>
-                {stripMarkdown(item.title)}
-              </Text>
-              <View style={styles.threadMeta}>
-                <View style={styles.threadAuthorRow}>
-                  <SocialAvatar uri={item.user?.avatar} name={item.user?.username || 'unknown'} size={20} />
-                  <UserName
-                    name={item.user?.username || 'unknown'}
-                    prefix="@"
-                    style={styles.threadAuthor}
-                    numberOfLines={1}
-                  />
-                  <Text style={styles.threadAuthor}> · {timeAgo(item.createdAt)}</Text>
+            <NeonSurface tint={themeColors.primary || '#22d3ee'} style={styles.threadCard}>
+              <TouchableOpacity
+                style={styles.threadPress}
+                activeOpacity={0.8}
+                onPress={() =>
+                  navigation.navigate('ThreadDetail', { id: item.id, title: item.title })
+                }
+              >
+                <View style={styles.threadTop}>
+                  <Text style={styles.threadCategory}>
+                    {item.category?.name || 'General'}
+                  </Text>
+                  {item.isPinned ? <Text style={styles.pinned}>📌</Text> : null}
+                  {item.isLocked ? <Text style={styles.locked}>🔒</Text> : null}
                 </View>
-                <Text style={styles.threadCount}>
-                  💬 {postCount} · 👁 {formatCount(item.viewCount)}
+                <Text style={styles.threadTitle} numberOfLines={2}>
+                  {stripMarkdown(item.title)}
                 </Text>
-              </View>
-            </TouchableOpacity>
+                <View style={styles.threadMeta}>
+                  <View style={styles.threadAuthorRow}>
+                    <SocialAvatar uri={item.user?.avatar} name={item.user?.username || 'unknown'} size={20} />
+                    <UserName
+                      name={item.user?.username || 'unknown'}
+                      prefix="@"
+                      style={styles.threadAuthor}
+                      numberOfLines={1}
+                    />
+                    <Text style={styles.threadAuthor}> · {timeAgo(item.createdAt)}</Text>
+                  </View>
+                  <Text style={styles.threadCount}>
+                    💬 {postCount} · 👁 {formatCount(item.viewCount)}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            </NeonSurface>
           </FadeInView>
         );
       }}
@@ -210,14 +219,12 @@ const styles = themed(() => ({
     backgroundColor: colors.background,
   },
   animeBanner: {
+    padding: spacing.md,
+    marginBottom: spacing.md,
+  },
+  animeBannerPress: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    backgroundColor: 'rgba(192,132,252,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(192,132,252,0.3)',
-    marginBottom: spacing.md,
   },
   animeBannerText: {
     flex: 1,
@@ -245,31 +252,27 @@ const styles = themed(() => ({
     flexDirection: 'row',
     gap: spacing.xs,
   },
+  sortChipPanel: {
+    flexShrink: 0,
+  },
   sortChip: {
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surface,
-  },
-  sortChipActive: {
-    backgroundColor: colors.primary,
   },
   sortText: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
   },
   sortTextActive: {
-    color: '#0a0a0f',
+    color: colors.primary,
     fontWeight: '800',
   },
   threadCard: {
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 0.5,
-    borderColor: colors.border,
     marginBottom: spacing.sm,
+  },
+  threadPress: {
+    padding: spacing.md,
   },
   threadTop: {
     flexDirection: 'row',
@@ -285,10 +288,10 @@ const styles = themed(() => ({
     letterSpacing: 0.5,
   },
   pinned: {
-    fontSize: 10,
+    fontSize: 12,
   },
   locked: {
-    fontSize: 10,
+    fontSize: 12,
   },
   threadTitle: {
     color: colors.text,

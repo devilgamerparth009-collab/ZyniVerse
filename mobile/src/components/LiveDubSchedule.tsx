@@ -458,7 +458,7 @@ const styles = themed(() => ({
     paddingVertical: 5,
   },
   istText: {
-    fontSize: 9.5,
+    fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 0.8,
   },
@@ -476,12 +476,12 @@ const styles = themed(() => ({
   },
   introMetaText: {
     color: colors.textDim,
-    fontSize: 10.5,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   introDot: {
     color: colors.textDim,
-    fontSize: 10.5,
+    fontSize: 12.5,
   },
   viewToggle: {
     flexDirection: 'row',
@@ -539,7 +539,7 @@ const styles = themed(() => ({
   },
   sectionCount: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
   listCard: {
@@ -582,12 +582,12 @@ const styles = themed(() => ({
     paddingHorizontal: 8,
     paddingVertical: 2,
     color: colors.textMuted,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
   },
   metaLine: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 6,
   },
   langRow: {
@@ -605,12 +605,12 @@ const styles = themed(() => ({
   },
   langText: {
     color: colors.textMuted,
-    fontSize: 9.5,
+    fontSize: 11.5,
     fontWeight: '800',
   },
   moreLangs: {
     color: colors.textDim,
-    fontSize: 9.5,
+    fontSize: 11.5,
     alignSelf: 'center',
   },
   countdownPanel: {
@@ -624,7 +624,7 @@ const styles = themed(() => ({
     marginTop: spacing.sm + 2,
   },
   countdownHeading: {
-    fontSize: 9.5,
+    fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 1.2,
   },
@@ -677,7 +677,7 @@ const styles = themed(() => ({
   },
   releaseDate: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: spacing.sm,
     textAlign: 'center',
   },
@@ -709,11 +709,11 @@ const styles = themed(() => ({
   },
   gridMeta: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 4,
   },
   gridCountdown: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '900',
     marginTop: 5,
   },

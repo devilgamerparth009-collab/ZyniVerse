@@ -13,20 +13,22 @@ export interface ThemeConfig {
 }
 
 /**
- * 🌌 ZyniVerse Cyberpunk Dark Theme (Official Signature Design)
- * Electric Cyan (#00ffe0), Deep Neon Purple (#7000ff), and Hot Magenta (#ff00e6)
+ * 🍑 Anime Premium (default)
+ * Warm peach paper with sakura pink, violet and cyan accents. Bright, friendly,
+ * premium and built to make cover art pop.
  */
 export const DEFAULT_THEME: ThemeConfig = {
-  primary: '#00ffe0',
-  secondary: '#7000ff',
-  accent: '#ff00e6',
-  background: '#08090f',
-  surface: '#121422',
-  text: '#f8fafc',
-  textMuted: '#94a3b8',
-  border: '#1e2438',
-  notification: '#00ffe0',
-};
+  primary: '#FF5FA2',
+  secondary: '#7C6CFF',
+  accent: '#35C7FF',
+  background: '#FFF8F3',
+  surface: '#FFFFFF',
+  text: '#221A2C',
+  textMuted: '#6F657A',
+  border: '#F0E3E8',
+  notification: '#FF5FA2',
+}
+
 
 /**
  * ✨ Aurora Launch Theme (Official launch skin)
@@ -82,19 +84,21 @@ export const NIGHT_THEME: ThemeConfig = {
 };
 
 /**
- * ☀️ Clean Minimal Light Theme (Crisp, High-Contrast Modern Style)
+ * ☀️ Minimal Light Theme
+ * Cool, crisp paper with an indigo accent for fans who want less warmth.
  */
 export const LIGHT_THEME: ThemeConfig = {
-  primary: '#4f46e5',
-  secondary: '#06b6d4',
-  accent: '#ec4899',
-  background: '#f8fafc',
-  surface: '#ffffff',
-  text: '#0f172a',
-  textMuted: '#64748b',
-  border: '#e2e8f0',
-  notification: '#4f46e5',
-};
+  primary: '#6D5EF6',
+  secondary: '#35C7FF',
+  accent: '#FF8FB7',
+  background: '#F7F8FC',
+  surface: '#FFFFFF',
+  text: '#1F2430',
+  textMuted: '#667085',
+  border: '#E6E8F0',
+  notification: '#6D5EF6',
+}
+
 
 export async function storeTheme(key: string, theme: ThemeConfig): Promise<void> {
   try {
@@ -131,7 +135,7 @@ export function getThemeName(theme: ThemeConfig): string {
   if (theme.primary === LAUNCH_THEME.primary) return 'Aurora Launch';
   if (theme.primary === NIGHT_THEME.primary) return 'Night';
   if (theme.primary === LIGHT_THEME.primary) return 'Light';
-  return 'Cyberpunk Dark';
+  return 'Anime Premium';
 }
 
 /** Launch skin window: the whole of November (local time). */

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
+  Text,
   StyleSheet,
   Dimensions,
   Animated,
@@ -32,6 +33,8 @@ interface AdBannerProps {
   lazy?: boolean;
   /** Lets a full-screen host dismiss itself when no advert can be served. */
   onFailure?: () => void;
+  /** Small editorial label so the ad reads as intentional, not a broken card. */
+  branded?: boolean;
 }
 
 /**
@@ -163,6 +166,7 @@ export default function AdBanner({
   style,
   lazy = true,
   onFailure,
+  branded = true,
 }: AdBannerProps) {
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<'waiting' | 'loading' | 'loaded' | 'failed'>(
@@ -220,20 +224,26 @@ export default function AdBanner({
   }
 
   return (
-    <View
-      style={[
-        styles.wrapper,
-        {
-          // Keep the measured box while loading so the WebView can actually
-          // render; a confirmed failure returns null below and collapses it.
-          height: frameHeight,
-          marginVertical: 8,
-          width: '100%',
-        },
-        style,
-      ]}
-      accessibilityLabel={`Advertisement ${placement}`}
-    >
+    <View style={[styles.adShell, style]}>
+      {branded ? (
+        <View style={styles.brandRow} pointerEvents="none">
+          <View style={styles.brandLine} />
+          <Text style={styles.brandText}>SPONSORED · KEEPS ZYNIVERSE FREE</Text>
+          <View style={styles.brandLine} />
+        </View>
+      ) : null}
+      <View
+        style={[
+          styles.wrapper,
+          {
+            // Keep the measured box while loading so the WebView can actually
+            // render; a confirmed failure returns null above and collapses it.
+            height: frameHeight,
+            width: '100%',
+          },
+        ]}
+        accessibilityLabel={`Advertisement ${placement}`}
+      >
       {status === 'loading' || status === 'loaded' ? (
         <WebView
           key={`${placement}-${attempt}`}
@@ -245,9 +255,11 @@ export default function AdBanner({
           scrollEnabled={false}
           showsHorizontalScrollIndicator={false}
           showsVerticalScrollIndicator={false}
-          originWhitelist={['*']}
+          originWhitelist={['https://*', 'about:blank', 'data:*']}
           mixedContentMode="compatibility"
           allowsInlineMediaPlayback
+          javaScriptCanOpenWindowsAutomatically={false}
+          setSupportMultipleWindows={false}
           androidLayerType="hardware"
           thirdPartyCookiesEnabled
           onMessage={(event) => {
@@ -277,13 +289,37 @@ export default function AdBanner({
           <ActivityIndicator size="small" color="#7c6cff" />
         </View>
       ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
+  adShell: {
     marginVertical: 8,
+    width: '100%',
+    alignItems: 'center',
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    marginBottom: 6,
+    width: '100%',
+  },
+  brandLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(34,211,238,0.28)',
+  },
+  brandText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+    color: 'rgba(226,232,240,0.52)',
+  },
+  wrapper: {
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'transparent',

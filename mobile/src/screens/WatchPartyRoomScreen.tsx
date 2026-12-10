@@ -11,7 +11,10 @@ import {
   Platform,
   Animated,
   Easing,
+  Alert,
+  Linking,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { WebView } from 'react-native-webview';
@@ -21,13 +24,19 @@ import { api, getCurrentUser } from '../services/api';
 import { User, WatchParty, WatchPartyMessage, WatchPartySyncState } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import PressableScale from '../components/PressableScale';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import GlassPanel from '../components/cinematic/GlassPanel';
+import SectionHeading from '../components/cinematic/SectionHeading';
 import FadeInView from '../components/FadeInView';
 import SafeImage from '../components/SafeImage';
 import { SkeletonBlock } from '../components/Skeletons';
 import { spacing, borderRadius } from '../theme';
+import { alpha, editorial, neon, panel, radius, space } from '../theme/cinematic';
 import { timeAgo } from '../utils/helpers';
 
 const REACTIONS = ['❤️', '🔥', '😂', '👏', '😮', '🎉'];
+const SYNC_INTERVAL_MS = 10_000;
+const MEMBER_REFRESH_EVERY = 3;
 
 function Avatar({ uri, name, size = 30 }: { uri?: string | null; name?: string | null; size?: number }) {
   const label = name || 'Fan';
@@ -56,53 +65,109 @@ function clock(seconds?: number | null): string {
 }
 
 function statusMeta(status?: string) {
-  if (status === 'live') return { label: 'LIVE', color: '#ef4444' };
+  if (status === 'live') return { label: 'LIVE', color: neon.rose };
   if (status === 'ended') return { label: 'ENDED', color: '#64748b' };
-  return { label: 'WAITING', color: '#f59e0b' };
+  return { label: 'WAITING', color: neon.amber };
 }
 
-/** Player markup. HLS needs hls.js; plain files play natively in the tag. */
-function buildVideoHtml(rawUrl: string): string {
-  const url = rawUrl.trim();
-  const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{6,})/);
+function youtubeId(rawUrl: string): string | null {
+  const match = rawUrl.match(
+    /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{6,})/
+  );
+  return match?.[1] || null;
+}
+
+function safeVideoUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+  } catch {
+    /* invalid URL — rendered as a safe error panel below */
+  }
+  return null;
+}
+
+/**
+ * Player markup. Only a validated https/http source is injected; YouTube uses
+ * an extracted video id. A WebView message bridge applies host sync changes
+ * without reloading the iframe every poll.
+ */
+function buildVideoHtml(rawUrl: string, autoplay: boolean): string {
+  const yt = youtubeId(rawUrl);
+  const auto = autoplay ? 'true' : 'false';
+
   if (yt) {
-    return `<!doctype html><html><body style="margin:0;background:#000">
-      <iframe width="100%" height="100%" style="border:0"
-        src="https://www.youtube.com/embed/${yt[1]}?autoplay=1&playsinline=1"
-        allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    const src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(yt) + '?autoplay=' + (autoplay ? '1' : '0') + '&playsinline=1&rel=0&modestbranding=1&controls=1';
+    return `<!doctype html><html><head>
+      <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+      <style>html,body,iframe{margin:0;width:100%;height:100%;background:#000;border:0;overflow:hidden}</style>
+    </head><body>
+      <iframe src="${src}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; accelerometer; gyroscope" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
     </body></html>`;
   }
-  const safe = JSON.stringify(url);
+
+  const safe = safeVideoUrl(rawUrl);
+  if (!safe) {
+    return `<!doctype html><html><body style="margin:0;background:#05060d;color:#e8eaf6;font-family:system-ui;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center">
+      <div><p style="margin:0 0 8px;font-weight:700">This video link can't be played.</p><p style="margin:0;font-size:13;opacity:.8">Use a direct https video link (mp4/m3u8), a YouTube link, or pick a local video on your device.</p></div></body></html>`;
+  }
+
+  const isDirectFile = /\.(mp4|webm|ogg|m3u8)(\?|#|$)/i.test(safe) || safe.startsWith('file://') || safe.startsWith('content://') || safe.startsWith('blob:');
+
+  const src = JSON.stringify(safe);
   return `<!doctype html><html><head>
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video{width:100%;height:100%;object-fit:contain}</style>
     <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
   </head><body>
-    <video id="v" controls autoplay playsinline></video>
+    <video id="v" controls playsinline ${autoplay ? 'autoplay' : ''}></video>
     <script>
-      var src = ${safe};
-      var v = document.getElementById('v');
+      var src = ${src};
+      var playing = ${auto};
+      var video = document.getElementById('v');
+      function applySync(nextPlaying, pos) {
+        playing = !!nextPlaying;
+        var target = Math.max(0, Number(pos) || 0);
+        if (Math.abs(video.currentTime - target) > 1.5) video.currentTime = target;
+        if (playing) video.play().catch(function () {}); else video.pause();
+      }
+      window.addEventListener('message', function (event) {
+        try {
+          var data = JSON.parse(event.data);
+          if (data && data.type === 'party-sync') applySync(data.isPlaying, data.playbackPos);
+        } catch (err) {}
+      });
       if (src.indexOf('.m3u8') !== -1 && window.Hls && window.Hls.isSupported()) {
         var hls = new window.Hls();
         hls.loadSource(src);
-        hls.attachMedia(v);
-        v.play().catch(function(){});
+        hls.attachMedia(video);
       } else {
-        v.src = src;
-        v.play().catch(function(){});
+        video.src = src;
       }
+      if (playing) video.play().catch(function () {});
     </script>
   </body></html>`;
 }
 
-/* Local floating emoji — reactions are a room vibe, not stored state. */
-function FloatingEmoji({ emoji, x, onDone }: { emoji: string; x: number; onDone: () => void }) {
+/* Local floating emoji — reactions are a vibe burst, not stored state. */
+function FloatingEmoji({
+  id,
+  emoji,
+  x,
+  onDone,
+}: {
+  id: number;
+  emoji: string;
+  x: number;
+  onDone: (id: number) => void;
+}) {
   const t = useRef(new Animated.Value(0)).current;
   const reducedMotion = useReducedMotion();
+
   useEffect(() => {
     if (reducedMotion) {
       t.setValue(1);
-      onDone();
+      onDone(id);
       return;
     }
     Animated.timing(t, {
@@ -110,15 +175,17 @@ function FloatingEmoji({ emoji, x, onDone }: { emoji: string; x: number; onDone:
       duration: 1500,
       easing: Easing.out(Easing.quad),
       useNativeDriver: true,
-    }).start(onDone);
-  }, [onDone, reducedMotion, t]);
+      isInteraction: false,
+    }).start(() => onDone(id));
+  }, [id, onDone, reducedMotion, t]);
+
   return (
     <Animated.Text
       style={{
         position: 'absolute',
         bottom: 0,
         left: x,
-        fontSize: 26,
+        fontSize: 28,
         opacity: t.interpolate({ inputRange: [0, 0.15, 0.75, 1], outputRange: [0, 1, 1, 0] }),
         transform: [
           { translateY: t.interpolate({ inputRange: [0, 1], outputRange: [0, -180] }) },
@@ -137,7 +204,7 @@ export default function WatchPartyRoomScreen() {
   const route = useRoute<any>();
   const partyId: string = route?.params?.id;
   const { colors, isLaunch, isChristmas } = useTheme();
-  const tint = isLaunch ? '#22d3ee' : isChristmas ? '#7dd3fc' : colors.primary;
+  const tint = isLaunch ? neon.cyan : isChristmas ? '#7dd3fc' : colors.primary || neon.violet;
 
   const [party, setParty] = useState<WatchParty | null>(null);
   const [sync, setSync] = useState<WatchPartySyncState | null>(null);
@@ -153,61 +220,70 @@ export default function WatchPartyRoomScreen() {
   const [videoDraft, setVideoDraft] = useState('');
   const [videoEditor, setVideoEditor] = useState(false);
   const [floaters, setFloaters] = useState<{ id: number; emoji: string; x: number }[]>([]);
-  const floaterId = useRef(0);
 
   const scrollRef = useRef<ScrollView>(null);
+  const webViewRef = useRef<WebView>(null);
+  const userRef = useRef<User | null>(null);
+  const syncRef = useRef<WatchPartySyncState | null>(null);
   const joinedRef = useRef(false);
+  const isHostRef = useRef(false);
   const mountedRef = useRef(true);
-  const heroPulse = useRef(new Animated.Value(0)).current;
-  const reducedMotion = useReducedMotion();
-
-  useEffect(() => {
-    if (reducedMotion) {
-      heroPulse.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(heroPulse, {
-          toValue: 1,
-          duration: 2400,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(heroPulse, {
-          toValue: 0,
-          duration: 2400,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [heroPulse, reducedMotion]);
+  const floaterId = useRef(0);
+  const pollCount = useRef(0);
 
   const isHost = !!user && !!party && user.id === party.hostId;
   const status = statusMeta(party?.status);
   const cover = party?.coverImage || party?.mediaImage;
-  const heroGlowStyle = {
-    opacity: heroPulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.9] }),
-    transform: [
-      { scale: heroPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) },
-    ],
-  };
+
+  const applyParty = useCallback((data: WatchParty) => {
+    const next: WatchPartySyncState = {
+      isPlaying: data.isPlaying,
+      playbackPos: data.playbackPos,
+      episode: data.episode,
+      status: data.status,
+      lastSyncAt: data.lastSyncAt,
+    };
+    syncRef.current = next;
+    setSync(next);
+    setParty(data);
+    isHostRef.current = !!userRef.current && data.hostId === userRef.current.id;
+  }, []);
+
+  const applySync = useCallback((next: WatchPartySyncState) => {
+    syncRef.current = next;
+    setSync(next);
+    setParty((prev) =>
+      prev
+        ? {
+            ...prev,
+            episode: next.episode,
+            status: next.status,
+            isPlaying: next.isPlaying,
+            playbackPos: next.playbackPos,
+            lastSyncAt: next.lastSyncAt,
+          }
+        : prev
+    );
+  }, []);
+
+  const pushSync = useCallback((state: WatchPartySyncState | null) => {
+    const payload = JSON.stringify({
+      type: 'party-sync',
+      isPlaying: !!state?.isPlaying,
+      playbackPos: state?.playbackPos || 0,
+    });
+    webViewRef.current?.injectJavaScript(`window.postMessage(${JSON.stringify(payload)}, '*');`);
+  }, []);
+
+  useEffect(() => {
+    if (videoOpen) pushSync(sync);
+  }, [pushSync, sync, videoOpen]);
 
   const loadParty = useCallback(async () => {
     try {
       const data = await api.watchParty.get(partyId);
       if (!mountedRef.current) return;
-      setParty(data);
-      setSync({
-        isPlaying: data.isPlaying,
-        playbackPos: data.playbackPos,
-        episode: data.episode,
-        status: data.status,
-        lastSyncAt: data.lastSyncAt,
-      });
+      applyParty(data);
       setError(null);
     } catch (e: any) {
       if (!mountedRef.current) return;
@@ -215,7 +291,7 @@ export default function WatchPartyRoomScreen() {
     } finally {
       if (mountedRef.current) setLoading(false);
     }
-  }, [partyId]);
+  }, [applyParty, partyId]);
 
   const loadMessages = useCallback(async () => {
     try {
@@ -229,93 +305,127 @@ export default function WatchPartyRoomScreen() {
   useEffect(() => {
     mountedRef.current = true;
     (async () => {
-      const current = await getCurrentUser().catch(() => null);
-      if (mountedRef.current) setUser(current);
-      if (current) {
-        try {
-          await api.watchParty.join(partyId);
-          joinedRef.current = true;
-        } catch {}
+      try {
+        const current = await getCurrentUser().catch(() => null);
+        if (!mountedRef.current) return;
+        userRef.current = current;
+        setUser(current);
+
+        // Load first, then decide whether this viewer needs a membership row.
+        // The host must never be removed from their own room on unmount.
+        const data = await api.watchParty.get(partyId);
+        if (!mountedRef.current) return;
+        applyParty(data);
+        isHostRef.current = !!current && data.hostId === current.id;
+        joinedRef.current = !!current && !isHostRef.current;
+        if (joinedRef.current) {
+          try {
+            await api.watchParty.join(partyId);
+          } catch {
+            /* A failed join still lets the viewer read and chat. */
+          }
+        }
+        await loadMessages();
+      } catch (e: any) {
+        if (mountedRef.current) setError(e?.message || 'Could not load this room');
+      } finally {
+        if (mountedRef.current) setLoading(false);
       }
-      await loadParty();
-      await loadMessages();
     })();
 
     const syncTimer = setInterval(() => {
       api.watchParty
         .sync(partyId)
-        .then((s) => {
-          if (mountedRef.current) {
-            setSync(s);
-            setParty((prev) =>
-              prev
-                ? { ...prev, episode: s.episode, status: s.status, isPlaying: s.isPlaying, playbackPos: s.playbackPos, lastSyncAt: s.lastSyncAt }
-                : prev
-            );
-          }
+        .then((next) => {
+          if (!mountedRef.current) return;
+          applySync(next);
+          pollCount.current += 1;
+          if (pollCount.current % MEMBER_REFRESH_EVERY === 0) void loadParty();
         })
         .catch(() => {});
-    }, 10000);
+    }, SYNC_INTERVAL_MS);
 
     const chatTimer = setInterval(() => {
-      loadMessages();
+      void loadMessages();
     }, 6000);
 
     return () => {
       mountedRef.current = false;
       clearInterval(syncTimer);
       clearInterval(chatTimer);
-      // Leave silently so the member list stays accurate, but never yank the
-      // host out of their own room.
-      if (joinedRef.current) api.watchParty.leave(partyId).catch(() => {});
-    };
-  }, [partyId, loadParty, loadMessages]);
-
-  const refreshAll = async () => {
-    await Promise.all([loadParty(), loadMessages()]);
-  };
-
-  const runAction = async (key: string, fn: () => Promise<any>) => {
-    setBusy(key);
-    setActionError(null);
-    try {
-      const updated = await fn();
-      if (updated) {
-        setParty(updated);
-        setSync({
-          isPlaying: updated.isPlaying,
-          playbackPos: updated.playbackPos,
-          episode: updated.episode,
-          status: updated.status,
-          lastSyncAt: updated.lastSyncAt,
-        });
+      if (joinedRef.current && !isHostRef.current) {
+        api.watchParty.leave(partyId).catch(() => {});
       }
-      await loadParty();
-    } catch (e: any) {
-      setActionError(e?.message || 'Action failed');
-    } finally {
-      setBusy(null);
-    }
-  };
+    };
+  }, [applyParty, applySync, loadMessages, loadParty, partyId]);
+
+  const refreshAll = useCallback(async () => {
+    setLoading(true);
+    await Promise.all([loadParty(), loadMessages()]);
+    setLoading(false);
+  }, [loadParty, loadMessages]);
+
+  const runAction = useCallback(
+    async (key: string, fn: () => Promise<WatchParty | null>): Promise<boolean> => {
+      setBusy(key);
+      setActionError(null);
+      try {
+        const updated = await fn();
+        if (updated) applyParty(updated);
+        return true;
+      } catch (e: any) {
+        setActionError(e?.message || 'Action failed');
+        return false;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [applyParty]
+  );
 
   const startParty = () => runAction('start', () => api.watchParty.update(partyId, { action: 'start' }));
   const endParty = () => runAction('end', () => api.watchParty.update(partyId, { action: 'end' }));
+
   const stepEpisode = (delta: number) => {
     const next = Math.max(1, (party?.episode || 1) + delta);
     if (next === party?.episode) return;
-    runAction('episode', () => api.watchParty.update(partyId, { episode: next }));
+    void runAction('episode', () => api.watchParty.update(partyId, { episode: next }));
   };
+
   const togglePlayback = () =>
-    runAction('playback', () =>
+    void runAction('playback', () =>
       api.watchParty.update(partyId, {
         isPlaying: !(sync?.isPlaying ?? false),
         playbackPos: sync?.playbackPos || 0,
       })
     );
+
+  const pickLocalVideo = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission needed', 'Allow photo/video access to pick a local video.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+        quality: 1,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        setVideoDraft(result.assets[0].uri);
+      }
+    } catch (e: any) {
+      Alert.alert('Could not pick video', e?.message || 'Please try again.');
+    }
+  };
+
   const saveVideo = async () => {
     const url = videoDraft.trim();
     if (!url) return;
-    await runAction('video', () => api.watchParty.update(partyId, { videoUrl: url, videoType: 'external' }));
+    const ok = await runAction('video', () =>
+      api.watchParty.update(partyId, { videoUrl: url, videoType: 'external' })
+    );
+    if (!ok) return;
     setVideoEditor(false);
     setVideoDraft('');
   };
@@ -337,38 +447,44 @@ export default function WatchPartyRoomScreen() {
     }
   };
 
-  const react = (emoji: string) => {
+  const react = useCallback((emoji: string) => {
     const id = floaterId.current++;
     setFloaters((prev) => [...prev, { id, emoji, x: 20 + (id * 37) % 220 }]);
-  };
+  }, []);
+
+  const removeFloater = useCallback((id: number) => {
+    setFloaters((prev) => prev.filter((f) => f.id !== id));
+  }, []);
 
   const leave = async () => {
     try {
-      await api.watchParty.leave(partyId);
-    } catch {}
+      if (joinedRef.current && !isHostRef.current) await api.watchParty.leave(partyId);
+    } catch {
+      /* Leaving the view should still work if the network drops. */
+    }
     joinedRef.current = false;
     navigation.goBack();
   };
 
   const memberCount = party?.members?.length || 0;
   const headerSub = useMemo(() => {
-    if (!party) return 'Loading room…';
+    if (!party) return 'Joining the room…';
     return `${status.label} · Episode ${party.episode} · ${memberCount} watching`;
-  }, [party, status.label, memberCount]);
+  }, [memberCount, party, status.label]);
 
   if (loading) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
-        <ScreenHeader title="Watch Party" subtitle="Joining the room…" emoji="👥" accent={tint} />
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <ScreenHeader title="Watch Party" subtitle="Joining the room…" emoji="◉" accent={tint} />
         <View style={styles.roomSkeleton}>
-          <SkeletonBlock height={196} radius={borderRadius.lg} />
+          <SkeletonBlock height={204} radius={borderRadius.lg} />
           <View style={styles.skeletonStats}>
             {[0, 1, 2, 3].map((item) => (
-              <SkeletonBlock key={item} height={48} radius={borderRadius.md} style={styles.skeletonStat} />
+              <SkeletonBlock key={item} height={54} radius={borderRadius.md} style={styles.skeletonStat} />
             ))}
           </View>
-          <SkeletonBlock height={120} radius={borderRadius.lg} style={styles.skeletonBlock} />
-          <SkeletonBlock height={170} radius={borderRadius.lg} style={styles.skeletonBlock} />
+          <SkeletonBlock height={140} radius={borderRadius.lg} style={styles.skeletonBlock} />
+          <SkeletonBlock height={200} radius={borderRadius.lg} style={styles.skeletonBlock} />
         </View>
       </View>
     );
@@ -376,16 +492,16 @@ export default function WatchPartyRoomScreen() {
 
   if (error || !party) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
-        <ScreenHeader title="Watch Party" subtitle="Room unavailable" emoji="👥" accent={tint} />
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <ScreenHeader title="Watch Party" subtitle="Room unavailable" emoji="◉" accent={tint} />
         <View style={styles.center}>
-          <Text style={{ fontSize: 40 }}>🚫</Text>
+          <Text style={styles.centerIcon}>🚫</Text>
           <Text style={[styles.centerTitle, { color: colors.text }]}>Room not found</Text>
           <Text style={[styles.centerText, { color: colors.textMuted }]}>{error}</Text>
           <PressableScale
-            scaleTo={0.94}
+            scaleTo={0.95}
             style={[styles.primaryBtn, { backgroundColor: tint }]}
-            onPress={refreshAll}
+            onPress={() => void refreshAll()}
           >
             <Text style={styles.primaryBtnText}>Retry</Text>
           </PressableScale>
@@ -395,11 +511,21 @@ export default function WatchPartyRoomScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScreenHeader title={party.mediaTitle} subtitle={headerSub} emoji="🍿" accent={tint} />
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={tint} tintAlt={neon.violet} intensity={0.7} />
+      <ScreenHeader title={party.mediaTitle} subtitle={headerSub} emoji="◉" accent={tint} />
+
+      {!!actionError && (
+        <View style={[styles.errorStrip, { borderColor: alpha(neon.rose, 0.5) }]}>
+          <Text style={[styles.errorStripText, { color: colors.text }]}>{actionError}</Text>
+          <TouchableOpacity hitSlop={8} onPress={() => setActionError(null)}>
+            <Text style={{ color: colors.textDim, fontSize: 15 }}>✕</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
       >
@@ -409,14 +535,10 @@ export default function WatchPartyRoomScreen() {
           contentContainerStyle={{ paddingBottom: 18 }}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Hero */}
+          {/* Hero panel */}
           <FadeInView delay={20}>
             <View style={styles.heroWrap}>
-              <Animated.View
-                pointerEvents="none"
-                style={[styles.heroGlow, { backgroundColor: `${status.color}26` }, heroGlowStyle]}
-              />
-              <View style={[styles.hero, { borderColor: `${status.color}66`, backgroundColor: colors.surface }]}>
+              <GlassPanel tint={status.color} active depth={2} style={styles.hero}>
                 <SafeImage
                   uri={cover}
                   fallbackLabel={party.mediaTitle}
@@ -446,7 +568,7 @@ export default function WatchPartyRoomScreen() {
                     <Text style={styles.hostName}>{timeAgo(party.createdAt)}</Text>
                   </View>
                 </View>
-              </View>
+              </GlassPanel>
             </View>
           </FadeInView>
 
@@ -457,7 +579,7 @@ export default function WatchPartyRoomScreen() {
                 {
                   label: 'PLAYBACK',
                   value: sync?.isPlaying ? 'PLAYING' : 'PAUSED',
-                  color: sync?.isPlaying ? '#22c55e' : '#f59e0b',
+                  color: sync?.isPlaying ? neon.green : neon.amber,
                 },
                 { label: 'POSITION', value: clock(sync?.playbackPos), color: colors.text },
                 { label: 'EPISODE', value: `#${sync?.episode ?? party.episode}`, color: tint },
@@ -467,12 +589,12 @@ export default function WatchPartyRoomScreen() {
                   color: colors.textMuted,
                 },
               ].map((stat) => (
-                <View key={stat.label} style={[styles.syncCell, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+                <GlassPanel key={stat.label} tint={stat.color} style={styles.syncCell}>
                   <Text style={[styles.syncLabel, { color: colors.textDim }]}>{stat.label}</Text>
                   <Text style={[styles.syncValue, { color: stat.color }]} numberOfLines={1}>
                     {stat.value}
                   </Text>
-                </View>
+                </GlassPanel>
               ))}
             </View>
           </FadeInView>
@@ -480,10 +602,12 @@ export default function WatchPartyRoomScreen() {
           {/* Members */}
           <FadeInView delay={90}>
             <View style={styles.section}>
-              <View style={styles.sectionHead}>
-                <Text style={[styles.sectionTitle, { color: colors.text }]}>In the room</Text>
-                <Text style={[styles.sectionMeta, { color: colors.textDim }]}>{memberCount} watching</Text>
-              </View>
+              <SectionHeading
+                eyebrow="IN THE ROOM"
+                title="Who's watching"
+                subtitle={`${memberCount} ${memberCount === 1 ? 'fan' : 'fans'} connected`}
+                tint={tint}
+              />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.memberScroll}>
                 {(party.members || []).map((m) => (
                   <View key={m.id} style={styles.memberCard}>
@@ -497,7 +621,9 @@ export default function WatchPartyRoomScreen() {
                   </View>
                 ))}
                 {memberCount === 0 && (
-                  <Text style={[styles.memberName, { color: colors.textDim }]}>Nobody here yet — invite a friend.</Text>
+                  <Text style={[styles.memberName, { color: colors.textDim }]}>
+                    Nobody here yet — invite a friend.
+                  </Text>
                 )}
               </ScrollView>
             </View>
@@ -505,11 +631,11 @@ export default function WatchPartyRoomScreen() {
 
           {/* Video source */}
           <FadeInView delay={120}>
-            <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <GlassPanel tint={tint} style={styles.card}>
               <View style={styles.cardHead}>
                 <Text style={[styles.cardTitle, { color: colors.text }]}>Watch together</Text>
                 {!!party.videoUrl && (
-                  <View style={[styles.tagPill, { borderColor: `${tint}55`, backgroundColor: `${tint}14` }]}>
+                  <View style={[styles.tagPill, { borderColor: alpha(tint, 0.45), backgroundColor: alpha(tint, 0.12) }]}>
                     <Text style={[styles.tagText, { color: tint }]}>{party.videoType || 'video'}</Text>
                   </View>
                 )}
@@ -522,7 +648,7 @@ export default function WatchPartyRoomScreen() {
                   </Text>
                   <View style={styles.rowGap}>
                     <PressableScale
-                      scaleTo={0.95}
+                      scaleTo={0.96}
                       style={[styles.primaryBtn, { backgroundColor: tint, flex: 1 }]}
                       onPress={() => setVideoOpen(true)}
                     >
@@ -530,7 +656,7 @@ export default function WatchPartyRoomScreen() {
                     </PressableScale>
                     {isHost && (
                       <PressableScale
-                        scaleTo={0.94}
+                        scaleTo={0.95}
                         style={[styles.ghostBtn, { borderColor: colors.border }]}
                         onPress={() => {
                           setVideoDraft(party.videoUrl || '');
@@ -546,61 +672,77 @@ export default function WatchPartyRoomScreen() {
                 <>
                   <Text style={[styles.cardBody, { color: colors.textMuted }]}>
                     {isHost
-                      ? 'Add a direct video or HLS link. Everyone in the room gets the same player.'
+                      ? 'Add a direct MP4, HLS or YouTube link. Everyone in the room opens the same player.'
                       : 'The host has not added a video source yet. Chat is open — hang tight.'}
                   </Text>
                   {isHost && (
                     <PressableScale
-                      scaleTo={0.94}
-                      style={[styles.primaryBtn, { backgroundColor: tint, marginTop: 12 }]}
-                      onPress={() => setVideoEditor(true)}
+                      scaleTo={0.95}
+                      style={[styles.primaryBtn, { backgroundColor: tint, marginTop: 12, alignSelf: 'flex-start' }]}
+                      onPress={() => {
+                        setVideoDraft('');
+                        setVideoEditor(true);
+                      }}
                     >
                       <Text style={styles.primaryBtnText}>＋ Add video source</Text>
                     </PressableScale>
                   )}
                 </>
               )}
-            </View>
+            </GlassPanel>
           </FadeInView>
 
           {/* Host controls */}
           {isHost && (
             <FadeInView delay={150}>
-              <View style={[styles.card, { backgroundColor: colors.surface, borderColor: `${tint}44` }]}>
+              <GlassPanel tint={tint} active style={styles.card}>
                 <View style={styles.cardHead}>
                   <Text style={[styles.cardTitle, { color: colors.text }]}>Host controls</Text>
-                  <View style={[styles.tagPill, { borderColor: `${tint}55`, backgroundColor: `${tint}14` }]}>
+                  <View style={[styles.tagPill, { borderColor: alpha(tint, 0.45), backgroundColor: alpha(tint, 0.12) }]}>
                     <Text style={[styles.tagText, { color: tint }]}>HOST</Text>
                   </View>
                 </View>
 
                 <View style={styles.rowGap}>
                   <PressableScale
-                    scaleTo={0.95}
+                    scaleTo={0.96}
                     disabled={party.status === 'live' || busy === 'start'}
-                    onPress={startParty}
+                    onPress={() => void startParty()}
                     style={[
                       styles.primaryBtn,
                       {
                         flex: 1,
-                        backgroundColor: party.status === 'live' ? colors.surfaceLight : '#22c55e',
+                        backgroundColor: party.status === 'live' ? colors.surfaceLight : neon.green,
                       },
                     ]}
                   >
-                    <Text style={[styles.primaryBtnText, { color: party.status === 'live' ? colors.textDim : '#052e16' }]}>
+                    <Text
+                      style={[
+                        styles.primaryBtnText,
+                        { color: party.status === 'live' ? colors.textDim : '#052e16' },
+                      ]}
+                    >
                       {busy === 'start' ? 'Starting…' : '▶ Start party'}
                     </Text>
                   </PressableScale>
                   <PressableScale
-                    scaleTo={0.95}
+                    scaleTo={0.96}
                     disabled={party.status === 'ended' || busy === 'end'}
-                    onPress={endParty}
+                    onPress={() => void endParty()}
                     style={[
                       styles.primaryBtn,
-                      { flex: 1, backgroundColor: party.status === 'ended' ? colors.surfaceLight : '#ef4444' },
+                      {
+                        flex: 1,
+                        backgroundColor: party.status === 'ended' ? colors.surfaceLight : neon.rose,
+                      },
                     ]}
                   >
-                    <Text style={[styles.primaryBtnText, { color: party.status === 'ended' ? colors.textDim : '#fff' }]}>
+                    <Text
+                      style={[
+                        styles.primaryBtnText,
+                        { color: party.status === 'ended' ? colors.textDim : '#fff' },
+                      ]}
+                    >
                       {busy === 'end' ? 'Ending…' : '■ End party'}
                     </Text>
                   </PressableScale>
@@ -629,62 +771,62 @@ export default function WatchPartyRoomScreen() {
 
                 {!!party.videoUrl && (
                   <PressableScale
-                    scaleTo={0.94}
+                    scaleTo={0.95}
                     onPress={togglePlayback}
-                    style={[styles.ghostBtn, { borderColor: `${tint}55`, marginTop: 12, alignSelf: 'flex-start' }]}
+                    style={[styles.ghostBtn, { borderColor: alpha(tint, 0.45), marginTop: 12, alignSelf: 'flex-start' }]}
                   >
                     <Text style={[styles.ghostBtnText, { color: tint }]}>
                       {sync?.isPlaying ? '⏸ Sync pause' : '▶ Sync play'}
                     </Text>
                   </PressableScale>
                 )}
-
-                {!!actionError && (
-                  <Text style={[styles.errorText, { color: colors.error }]}>{actionError}</Text>
-                )}
-              </View>
+              </GlassPanel>
             </FadeInView>
           )}
 
           {/* Reactions */}
           <FadeInView delay={180}>
-            <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.cardTitle, { color: colors.text }]}>Send a reaction</Text>
+            <GlassPanel tint={neon.magenta} style={styles.card}>
+              <SectionHeading eyebrow="ROOM VIBE" title="Send a reaction" tint={neon.magenta} />
               <View style={styles.reactionRow}>
                 {REACTIONS.map((emoji) => (
                   <PressableScale
                     key={emoji}
-                    scaleTo={0.84}
+                    scaleTo={0.86}
                     onPress={() => react(emoji)}
+                    accessibilityLabel={`React ${emoji}`}
                     style={[styles.reactionBtn, { borderColor: colors.border, backgroundColor: colors.background }]}
                   >
                     <Text style={{ fontSize: 22 }}>{emoji}</Text>
                   </PressableScale>
                 ))}
               </View>
-            </View>
+              <Text style={[styles.reactionNote, { color: colors.textDim }]}>
+                Reactions are a local burst on your screen — chat is shared with the room.
+              </Text>
+            </GlassPanel>
           </FadeInView>
 
           {/* Chat */}
           <FadeInView delay={210}>
-            <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <GlassPanel tint={tint} style={styles.card}>
               <View style={styles.cardHead}>
                 <Text style={[styles.cardTitle, { color: colors.text }]}>Room chat</Text>
-                <Text style={[styles.sectionMeta, { color: colors.textDim }]}>{messages.length} messages</Text>
+                <Text style={[styles.sectionMeta, { color: colors.textDim }]}>
+                  {messages.length} messages
+                </Text>
               </View>
 
               <View style={styles.chatList}>
                 {messages.length === 0 ? (
-                  <Text style={[styles.chatEmpty, { color: colors.textDim }]}>
-                    No messages yet. Say hi 👋
-                  </Text>
+                  <Text style={[styles.chatEmpty, { color: colors.textDim }]}>No messages yet. Say hi 👋</Text>
                 ) : (
                   messages.map((m) => {
                     const mine = !!user && m.userId === user.id;
                     return (
                       <View key={m.id} style={[styles.msgRow, mine && styles.msgRowMine]}>
                         <Avatar uri={m.avatar} name={m.username} size={24} />
-                        <View style={{ flex: 1 }}>
+                        <View style={styles.msgCopy}>
                           <View style={styles.msgHead}>
                             <Text style={[styles.msgName, { color: mine ? tint : colors.textMuted }]} numberOfLines={1}>
                               {mine ? 'You' : m.username}
@@ -707,18 +849,15 @@ export default function WatchPartyRoomScreen() {
                     placeholder="Message the room…"
                     placeholderTextColor={colors.textDim}
                     style={[styles.composerInput, { color: colors.text }]}
-                    onSubmitEditing={send}
+                    onSubmitEditing={() => void send()}
                     returnKeyType="send"
                     maxLength={500}
                   />
                   <PressableScale
                     scaleTo={0.9}
-                    onPress={send}
+                    onPress={() => void send()}
                     disabled={!draft.trim() || sending}
-                    style={[
-                      styles.sendBtn,
-                      { backgroundColor: draft.trim() ? tint : colors.surfaceLight },
-                    ]}
+                    style={[styles.sendBtn, { backgroundColor: draft.trim() ? tint : colors.surfaceLight }]}
                   >
                     <Text style={[styles.sendText, { color: draft.trim() ? '#0a0a0f' : colors.textDim }]}>
                       {sending ? '…' : 'Send'}
@@ -727,33 +866,35 @@ export default function WatchPartyRoomScreen() {
                 </View>
               ) : (
                 <PressableScale
-                  scaleTo={0.94}
+                  scaleTo={0.95}
                   style={[styles.primaryBtn, { backgroundColor: tint, marginTop: 12 }]}
                   onPress={() => navigation.navigate('Login')}
                 >
                   <Text style={styles.primaryBtnText}>Sign in to chat</Text>
                 </PressableScale>
               )}
-            </View>
+            </GlassPanel>
           </FadeInView>
 
           <PressableScale
-            scaleTo={0.96}
-            onPress={leave}
-            style={[styles.leaveBtn, { borderColor: `${colors.error}66` }]}
+            scaleTo={0.97}
+            onPress={() => void leave()}
+            style={[styles.leaveBtn, { borderColor: alpha(neon.rose, 0.45) }]}
           >
-            <Text style={[styles.leaveText, { color: colors.error }]}>Leave party</Text>
+            <Text style={[styles.leaveText, { color: colors.textMuted }]}>
+              {isHost ? 'Exit room (you stay host)' : 'Leave party'}
+            </Text>
           </PressableScale>
         </ScrollView>
 
-        {/* Floating reactions overlay */}
         <View pointerEvents="none" style={styles.floaterLayer}>
           {floaters.map((f) => (
             <FloatingEmoji
               key={f.id}
+              id={f.id}
               emoji={f.emoji}
               x={f.x}
-              onDone={() => setFloaters((prev) => prev.filter((x) => x.id !== f.id))}
+              onDone={removeFloater}
             />
           ))}
         </View>
@@ -761,30 +902,49 @@ export default function WatchPartyRoomScreen() {
 
       {/* Video player modal */}
       <Modal visible={videoOpen} animationType="fade" onRequestClose={() => setVideoOpen(false)}>
-        <View style={styles.playerWrap}>
-          <View style={[styles.playerBar, { paddingTop: insets.top + 6, backgroundColor: '#05060d' }]}>
+        <View style={[styles.playerWrap, { backgroundColor: '#111018' }]}>
+          <View style={[styles.playerBar, { paddingTop: insets.top + 6, backgroundColor: '#18141f' }]}>
             <Text style={styles.playerTitle} numberOfLines={1}>
-              {party.mediaTitle} · EP {party.episode}
+              {party.mediaTitle} • EP {party.episode}
             </Text>
-            <TouchableOpacity onPress={() => setVideoOpen(false)} hitSlop={12}>
-              <Text style={styles.playerClose}>✕</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              {party.videoUrl ? (
+                <TouchableOpacity onPress={() => Linking.openURL(party.videoUrl!).catch(() => {})} hitSlop={10}>
+                  <Text style={{ color: '#c8b7ff', fontSize: 12, fontWeight: '700' }}>Open</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity onPress={() => setVideoOpen(false)} hitSlop={12}>
+                <Text style={styles.playerClose}>✕</Text>
+              </TouchableOpacity>
+            </View>
           </View>
-          {party.videoUrl ? (
-            <WebView
-              source={{ html: buildVideoHtml(party.videoUrl) }}
-              originWhitelist={['*']}
-              javaScriptEnabled
-              domStorageEnabled
-              allowsInlineMediaPlayback
-              mediaPlaybackRequiresUserAction={false}
-              allowsFullscreenVideo
-              style={{ flex: 1, backgroundColor: '#000' }}
-            />
-          ) : null}
+          {party.videoUrl ? (() => {
+            const raw = party.videoUrl || '';
+            const isDirect = /\.(mp4|webm|ogg|m3u8)(\?|#|$)/i.test(raw) || raw.startsWith('file://') || raw.startsWith('content://') || raw.startsWith('blob:');
+            const yt = youtubeId(raw);
+            const useHtml = isDirect || !!yt;
+            return (
+              <WebView
+                ref={webViewRef}
+                source={useHtml ? { html: buildVideoHtml(raw, !!sync?.isPlaying) } : { uri: raw }}
+                originWhitelist={['*']}
+                javaScriptEnabled
+                domStorageEnabled
+                allowsInlineMediaPlayback
+                mediaPlaybackRequiresUserAction={false}
+                allowsFullscreenVideo
+                allowFileAccess
+                allowFileAccessFromFileURLs
+                allowUniversalAccessFromFileURLs
+                mixedContentMode="compatibility"
+                onLoadEnd={() => { if (useHtml) pushSync(syncRef.current); }}
+                style={styles.player}
+                startInLoadingState
+              />
+            );
+          })() : null}
         </View>
       </Modal>
-
       {/* Video source editor */}
       <Modal visible={videoEditor} animationType="slide" transparent onRequestClose={() => setVideoEditor(false)}>
         <KeyboardAvoidingView
@@ -792,16 +952,16 @@ export default function WatchPartyRoomScreen() {
           style={styles.editorWrap}
         >
           <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setVideoEditor(false)} />
-          <View style={[styles.editorSheet, { backgroundColor: colors.background, borderColor: colors.border }]}>
+          <GlassPanel tint={tint} depth={2} style={styles.editorSheet}>
             <View style={[styles.grabber, { backgroundColor: colors.border }]} />
             <Text style={[styles.cardTitle, { color: colors.text }]}>Video source</Text>
             <Text style={[styles.cardBody, { color: colors.textMuted, marginTop: 4 }]}>
-              Direct MP4, HLS (.m3u8) or a YouTube link. The room player opens it for everyone.
+              Paste a YouTube/MP4/HLS link, or pick a local video from your device. Local files play on this device only; use a shared https link so everyone can watch together.
             </Text>
             <TextInput
               value={videoDraft}
               onChangeText={setVideoDraft}
-              placeholder="https://…"
+              placeholder="https://... or pick a local video"
               placeholderTextColor={colors.textDim}
               autoCapitalize="none"
               autoCorrect={false}
@@ -809,8 +969,15 @@ export default function WatchPartyRoomScreen() {
             />
             <PressableScale
               scaleTo={0.96}
+              onPress={() => void pickLocalVideo()}
+              style={[styles.ghostBtn, { borderColor: alpha(tint, 0.4), marginTop: 10, alignSelf: 'flex-start' }]}
+            >
+              <Text style={[styles.ghostBtnText, { color: tint }]}>Pick local video</Text>
+            </PressableScale>
+            <PressableScale
+              scaleTo={0.97}
               disabled={!videoDraft.trim() || busy === 'video'}
-              onPress={saveVideo}
+              onPress={() => void saveVideo()}
               style={[
                 styles.primaryBtn,
                 {
@@ -823,7 +990,7 @@ export default function WatchPartyRoomScreen() {
                 {busy === 'video' ? 'Saving…' : 'Save source'}
               </Text>
             </PressableScale>
-          </View>
+          </GlassPanel>
         </KeyboardAvoidingView>
       </Modal>
     </View>
@@ -831,35 +998,32 @@ export default function WatchPartyRoomScreen() {
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
+  flex: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center', paddingVertical: 60, gap: 10, paddingHorizontal: 30 },
-  centerTitle: { fontSize: 18, fontWeight: '900' },
+  centerIcon: { fontSize: 40 },
+  centerTitle: { fontSize: editorial.title, fontWeight: '900' },
   centerText: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
   roomSkeleton: { paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.sm },
   skeletonStats: { flexDirection: 'row', gap: spacing.sm },
   skeletonStat: { flex: 1 },
   skeletonBlock: { marginTop: spacing.sm },
-  heroWrap: {
+  errorStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     marginHorizontal: spacing.md,
-    marginTop: spacing.md,
-    position: 'relative',
-  },
-  heroGlow: {
-    ...StyleSheet.absoluteFillObject,
-    top: -6,
-    left: -6,
-    right: -6,
-    bottom: -6,
-    borderRadius: borderRadius.xl,
-  },
-  hero: {
-    height: 204,
-    borderRadius: borderRadius.lg,
+    marginTop: spacing.sm,
     borderWidth: 1,
-    overflow: 'hidden',
-    justifyContent: 'space-between',
+    borderRadius: radius.card,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
+  errorStripText: { flex: 1, fontSize: 12.5, lineHeight: 18 },
+  heroWrap: { marginHorizontal: spacing.md, marginTop: spacing.md },
+  hero: { height: 204, justifyContent: 'space-between' },
   heroImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  heroScrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(5,6,13,0.58)' },
+  heroScrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(5,6,13,0.62)' },
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
   liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#fff' },
@@ -874,45 +1038,31 @@ const styles = StyleSheet.create({
   },
   episodePillText: { color: '#fff', fontSize: 10.5, fontWeight: '900', letterSpacing: 0.6 },
   heroBottom: { padding: 16 },
-  heroTitle: { color: '#fff', fontSize: 21, fontWeight: '900', lineHeight: 26 },
+  heroTitle: { color: '#fff', fontSize: editorial.title + 1, fontWeight: '900', lineHeight: 28 },
   hostRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
   hostName: { color: 'rgba(255,255,255,0.84)', fontSize: 12, maxWidth: 180 },
-  hostDot: { color: 'rgba(255,255,255,0.6)', fontSize: 11 },
+  hostDot: { color: 'rgba(255,255,255,0.6)', fontSize: 12 },
   syncStrip: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, marginTop: spacing.md },
-  syncCell: { flex: 1, borderWidth: 1, borderRadius: borderRadius.md, paddingVertical: 10, paddingHorizontal: 9 },
-  syncLabel: { fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  syncCell: { flex: 1, paddingVertical: 10, paddingHorizontal: 9 },
+  syncLabel: { fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
   syncValue: { fontSize: 13.5, fontWeight: '900', marginTop: 4 },
   section: { marginTop: spacing.lg },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    marginBottom: spacing.sm,
-  },
-  sectionTitle: { fontSize: 16, fontWeight: '800' },
   sectionMeta: { fontSize: 12 },
   memberScroll: { paddingHorizontal: spacing.md, gap: spacing.md },
   memberCard: { alignItems: 'center', width: 66 },
   memberRing: { borderWidth: 2, borderRadius: 26, padding: 3 },
   memberName: { fontSize: 11, marginTop: 6, maxWidth: 62 },
-  memberBadge: { fontSize: 9, fontWeight: '900', letterSpacing: 0.6, marginTop: 2 },
-  card: {
-    marginHorizontal: spacing.md,
-    marginTop: spacing.md,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md + 2,
-  },
+  memberBadge: { fontSize: 10, fontWeight: '900', letterSpacing: 0.6, marginTop: 2 },
+  card: { marginHorizontal: spacing.md, marginTop: spacing.md, padding: spacing.md + 2 },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
   cardTitle: { fontSize: 16, fontWeight: '800' },
   cardBody: { fontSize: 13, lineHeight: 19 },
   tagPill: { borderWidth: 1, borderRadius: borderRadius.sm, paddingHorizontal: 8, paddingVertical: 3 },
-  tagText: { fontSize: 9, fontWeight: '900', letterSpacing: 0.7 },
+  tagText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
   rowGap: { flexDirection: 'row', gap: spacing.sm, marginTop: 14 },
-  primaryBtn: { borderRadius: borderRadius.md, paddingVertical: 13, paddingHorizontal: 16, alignItems: 'center' },
-  primaryBtnText: { color: '#0a0a0f', fontSize: 14, fontWeight: '900' },
-  ghostBtn: { borderWidth: 1, borderRadius: borderRadius.md, paddingVertical: 12, paddingHorizontal: 14, alignItems: 'center' },
+  primaryBtn: { borderRadius: radius.card, paddingVertical: 13, paddingHorizontal: 16, alignItems: 'center' },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
+  ghostBtn: { borderWidth: 1, borderRadius: radius.card, paddingVertical: 12, paddingHorizontal: 14, alignItems: 'center' },
   ghostBtnText: { fontSize: 13, fontWeight: '800' },
   stepperRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.md + 2 },
   stepperLabel: { fontSize: 14, fontWeight: '700' },
@@ -920,23 +1070,24 @@ const styles = StyleSheet.create({
   stepBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   stepBtnText: { fontSize: 18, fontWeight: '900' },
   stepValue: { fontSize: 17, fontWeight: '900', minWidth: 30, textAlign: 'center' },
-  errorText: { fontSize: 12.5, marginTop: spacing.sm },
-  reactionRow: { flexDirection: 'row', gap: spacing.sm, marginTop: 14 },
+  reactionRow: { flexDirection: 'row', gap: spacing.sm, marginTop: 12 },
   reactionBtn: { width: 46, height: 46, borderRadius: 23, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  reactionNote: { fontSize: 11, marginTop: 10, lineHeight: 16 },
   chatList: { marginTop: spacing.sm, gap: 12 },
   chatEmpty: { fontSize: 13.5, paddingVertical: 14, textAlign: 'center' },
   msgRow: { flexDirection: 'row', gap: spacing.sm },
   msgRowMine: { opacity: 1 },
+  msgCopy: { flex: 1 },
   msgHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   msgName: { fontSize: 12.5, fontWeight: '800', flexShrink: 1 },
-  msgTime: { fontSize: 10 },
+  msgTime: { fontSize: 12 },
   msgText: { fontSize: 14, lineHeight: 20, marginTop: 3 },
   composer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     borderWidth: 1,
-    borderRadius: borderRadius.md,
+    borderRadius: radius.card,
     paddingHorizontal: 12,
     paddingVertical: 8,
     marginTop: 14,
@@ -948,24 +1099,25 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     marginHorizontal: spacing.md,
     borderWidth: 1,
-    borderRadius: borderRadius.md,
+    borderRadius: radius.card,
     paddingVertical: 13,
     alignItems: 'center',
   },
   leaveText: { fontSize: 14, fontWeight: '800' },
   floaterLayer: { ...StyleSheet.absoluteFillObject, alignItems: 'center' },
-  playerWrap: { flex: 1, backgroundColor: '#000' },
+  playerWrap: { flex: 1, backgroundColor: '#111018' },
+  player: { flex: 1, backgroundColor: '#111018' },
   playerBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 12 },
   playerTitle: { color: '#fff', fontSize: 15, fontWeight: '800', flex: 1, marginRight: 12 },
   playerClose: { color: '#fff', fontSize: 20, fontWeight: '900' },
-  editorWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  editorWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.68)', justifyContent: 'flex-end' },
   editorSheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderWidth: 1,
     padding: spacing.md + 2,
     paddingBottom: 28,
+    borderTopLeftRadius: radius.stage,
+    borderTopRightRadius: panel.notch,
+    borderBottomLeftRadius: panel.notch,
   },
   grabber: { width: 42, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: 16 },
-  urlInput: { borderWidth: 1, borderRadius: borderRadius.md, paddingHorizontal: 14, paddingVertical: 12, marginTop: 14, fontSize: 14 },
+  urlInput: { borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 14, paddingVertical: 12, marginTop: 14, fontSize: 14 },
 });

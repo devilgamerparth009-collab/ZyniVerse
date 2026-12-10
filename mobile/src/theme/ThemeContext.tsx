@@ -78,16 +78,11 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 const THEME_MODE_KEY = 'zt_theme_mode';
 
 /**
- * Seasonal defaults for people who have never picked a theme:
- *  - November   → Aurora Launch
- *  - 1–25 Dec   → Christmas
- * Outside those windows the signature Cyberpunk Dark theme is used, so the
- * launch skin is purely additive and expires on its own.
+/**
+ * Seasonal defaults for people who have never picked a theme.
+ * Kept as opt-in themes (no auto-override) so the premium light glass default stays consistent.
  */
 function seasonalModeForToday(): ThemeMode | null {
-  const now = new Date();
-  if (isChristmasWindow(now)) return 'christmas';
-  if (isLaunchWindow(now)) return 'launch';
   return null;
 }
 
@@ -102,41 +97,49 @@ function isThemeMode(value: string | null): value is ThemeMode {
 }
 
 function resolveColors(t: ThemeConfig, mode: ThemeMode): ThemeColors {
+  const isDefault = mode === 'default';
   const isLight = mode === 'light';
   const isLaunch = mode === 'launch';
   const isChristmas = mode === 'christmas';
+  const lightSurface = isDefault ? '#FFF1EA' : '#EEF1F8';
   return {
     background: t.background,
     surface: t.surface,
-    surfaceLight: isLight
-      ? '#f1f5f9'
-      : isLaunch
-        ? '#152541'
-        : isChristmas
-          ? '#16233a'
-          : '#181b2e',
+    surfaceLight: isDefault
+      ? lightSurface
+      : isLight
+        ? lightSurface
+        : isLaunch
+          ? '#152541'
+          : isChristmas
+            ? '#16233a'
+            : '#181b2e',
     primary: t.primary,
     primaryDark: isLaunch
       ? '#0e7490'
       : isChristmas
         ? '#38bdf8'
-        : isLight
-          ? '#3730a3'
-          : '#00cbb2',
+        : isDefault
+          ? '#E5488C'
+          : isLight
+            ? '#5B4FE6'
+            : '#5b5bd6',
     secondary:
       t.secondary ||
-      (isLaunch ? '#8b5cf6' : isChristmas ? '#f472b6' : isLight ? '#06b6d4' : '#7000ff'),
+      (isLaunch ? '#8b5cf6' : isChristmas ? '#f472b6' : isDefault ? '#7C6CFF' : isLight ? '#35C7FF' : '#7000ff'),
     accent:
-      t.accent || (isLaunch ? '#f0abfc' : isChristmas ? '#f8fafc' : isLight ? '#ec4899' : '#ff00e6'),
+      t.accent || (isLaunch ? '#f0abfc' : isChristmas ? '#f8fafc' : isDefault ? '#35C7FF' : isLight ? '#FF8FB7' : '#ff00e6'),
     text: t.text,
     textMuted: t.textMuted,
-    textDim: isLight
-      ? '#94a3b8'
-      : isLaunch
-        ? '#7dd3fc'
-        : isChristmas
-          ? '#6b8cae'
-          : '#64748b',
+    textDim: isDefault
+      ? '#A39AAF'
+      : isLight
+        ? '#98A2B3'
+        : isLaunch
+          ? '#7dd3fc'
+          : isChristmas
+            ? '#6b8cae'
+            : '#64748b',
     border: t.border,
     error: '#ef4444',
     success: '#22c55e',
@@ -263,7 +266,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const activeColors = resolveColors(currentTheme, mode);
 
   const navTheme = {
-    dark: mode !== 'light',
+    dark: !(mode === 'light' || mode === 'default'),
     colors: {
       primary: activeColors.primary,
       background: activeColors.background,

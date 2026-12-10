@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   FlatList,
   RefreshControl,
@@ -25,6 +26,9 @@ import { api } from '../services/api';
 import { DiscoveredUser } from '../types/social';
 import { spacing, fontSize, borderRadius } from '../theme';
 import { formatCount } from '../utils/helpers';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
 
 const GREETING = 'Hi! I noticed we have similar taste. What are you watching?';
 
@@ -123,9 +127,10 @@ export default function DiscoverPeopleScreen() {
   const data = query.trim() ? results : people;
   const listError = query.trim() ? searchError : error;
 
-  const renderPerson = ({ item }: { item: DiscoveredUser }) => (
-    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <TouchableOpacity
+  const renderPerson = ({ item, index }: { item: DiscoveredUser; index: number }) => (
+    <FadeInView delay={Math.min(index * 40, 320)} offset={10}>
+      <NeonSurface tint={colors.primary} style={styles.card}>
+        <TouchableOpacity
         style={styles.identity}
         onPress={() => navigation.navigate('UserProfile', { username: item.username })}
         activeOpacity={0.8}
@@ -154,29 +159,30 @@ export default function DiscoverPeopleScreen() {
         </Text>
       )}
 
-      <View style={styles.actions}>
-        <PillButton
-          label={item.isFollowing ? 'Following' : item.isFriend ? 'Friend' : 'Follow'}
-          variant={item.isFollowing ? 'outline' : 'primary'}
-          busy={busyIds.includes(item.id)}
-          onPress={() => toggleFollow(item)}
-          small
-        />
-        <PillButton
-          label="Message"
-          variant="subtle"
-          small
-          onPress={() =>
-            navigation.navigate('Chat', {
-              userId: item.id,
-              username: item.username,
-              avatar: item.avatar,
-            })
-          }
-        />
-        <PillButton label="Say hi" variant="subtle" small onPress={() => sayHi(item)} />
-      </View>
-    </View>
+        <View style={styles.actions}>
+          <PillButton
+            label={item.isFollowing ? 'Following' : item.isFriend ? 'Friend' : 'Follow'}
+            variant={item.isFollowing ? 'outline' : 'primary'}
+            busy={busyIds.includes(item.id)}
+            onPress={() => toggleFollow(item)}
+            small
+          />
+          <PillButton
+            label="Message"
+            variant="subtle"
+            small
+            onPress={() =>
+              navigation.navigate('Chat', {
+                userId: item.id,
+                username: item.username,
+                avatar: item.avatar,
+              })
+            }
+          />
+          <PillButton label="Say hi" variant="subtle" small onPress={() => sayHi(item)} />
+        </View>
+      </NeonSurface>
+    </FadeInView>
   );
 
   if (checking) {
@@ -199,9 +205,10 @@ export default function DiscoverPeopleScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={colors.primary} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader title="Discover people" emoji="🧭" subtitle="Meet other fans" />
 
-      <View style={[styles.searchWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <NeonSurface tint={colors.primary} style={styles.searchWrap}>
         <Text style={{ color: colors.textDim }}>🔍</Text>
         <TextInput
           value={query}
@@ -213,7 +220,7 @@ export default function DiscoverPeopleScreen() {
           autoCorrect={false}
         />
         {searching && <Text style={[styles.searchHint, { color: colors.textDim }]}>Searching…</Text>}
-      </View>
+      </NeonSurface>
 
       {!query.trim() && loading ? (
         <LoadingBlock label="Finding people…" />
@@ -224,7 +231,7 @@ export default function DiscoverPeopleScreen() {
           {!!listError && (
             <Text style={[styles.inlineError, { color: colors.error }]}>{listError}</Text>
           )}
-          <FlatList
+          <FlatList {...LIST_PERF}
             data={data}
             keyExtractor={(item) => item.id}
             renderItem={renderPerson}
@@ -280,18 +287,16 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     paddingHorizontal: 12,
     height: 44,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
   },
   searchInput: { flex: 1, fontSize: fontSize.sm, paddingVertical: 0 },
-  searchHint: { fontSize: 10 },
+  searchHint: { fontSize: 12 },
   inlineError: { fontSize: fontSize.xs, textAlign: 'center', paddingTop: spacing.sm },
-  card: { borderWidth: 1, borderRadius: borderRadius.md, padding: spacing.sm, marginBottom: spacing.sm },
+  card: { padding: spacing.sm, marginBottom: spacing.sm },
   identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   name: { fontSize: fontSize.sm, fontWeight: '800' },
   metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 3 },
-  reason: { fontSize: 10, fontWeight: '700' },
-  meta: { fontSize: 10 },
+  reason: { fontSize: 12, fontWeight: '700' },
+  meta: { fontSize: 12 },
   bio: { fontSize: fontSize.xs, lineHeight: 17, marginTop: spacing.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: spacing.sm },
 });

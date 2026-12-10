@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { colors, borderRadius, spacing } from '../theme';
+import { alpha, neon, panel } from '../theme/cinematic';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 
 function useShimmer() {
@@ -50,7 +51,15 @@ export function SkeletonBlock({
 }) {
   const opacity = useShimmer();
   // Keep static geometry in a plain style entry so only opacity is animated.
-  const geometry: ViewStyle = { width, height, borderRadius: radius };
+  // Cut corners make even loading tiles read as manga panels.
+  const geometry: ViewStyle = {
+    width,
+    height,
+    borderTopLeftRadius: radius,
+    borderTopRightRadius: Math.max(2, radius - panel.notch + 2),
+    borderBottomLeftRadius: Math.max(2, radius - panel.notch + 2),
+    borderBottomRightRadius: radius,
+  };
   return <Animated.View style={[styles.block, geometry, { opacity }, style]} />;
 }
 
@@ -111,9 +120,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm + 2,
     borderWidth: 1,
+    borderLeftWidth: panel.spine,
+    borderLeftColor: alpha(neon.cyan, 0.65),
     borderColor: colors.border,
-    borderRadius: borderRadius.lg,
-    backgroundColor: colors.surface,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: panel.notch,
+    borderBottomLeftRadius: panel.notch,
+    borderBottomRightRadius: 18,
+    backgroundColor: alpha(colors.surface, 0.84),
     padding: spacing.sm + 2,
   },
   partyBody: {

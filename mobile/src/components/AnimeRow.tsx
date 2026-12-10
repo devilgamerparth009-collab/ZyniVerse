@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../hooks/useTheme';
 import { spacing, fontSize } from '../theme';
+import { alpha, neon, panel } from '../theme/cinematic';
 import { Anime } from '../types';
 import AnimeCard from './AnimeCard';
 import FadeInView from './FadeInView';
@@ -20,12 +21,14 @@ export default function AnimeRow({ title, anime, onSeeAll, compact = false }: Pr
   return (
     <View style={styles.container}>
       <View style={styles.header}>
+        <View pointerEvents="none" style={[styles.spine, { backgroundColor: neon.cyan }]} />
         <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
         {onSeeAll && (
           <TouchableOpacity onPress={onSeeAll} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Text style={[styles.seeAll, { color: colors.primary }]}>See All →</Text>
           </TouchableOpacity>
         )}
+        <View pointerEvents="none" style={[styles.slash, { backgroundColor: alpha(neon.cyan, 0.5) }]} />
       </View>
       <ScrollView
         horizontal
@@ -57,7 +60,24 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: spacing.md,
+    paddingLeft: spacing.md + 8,
     marginBottom: spacing.sm,
+    position: 'relative',
+  },
+  spine: {
+    position: 'absolute',
+    left: spacing.md,
+    top: 2,
+    bottom: 2,
+    width: 2,
+  },
+  slash: {
+    position: 'absolute',
+    right: spacing.md,
+    top: 0,
+    width: 18,
+    height: 1.5,
+    transform: [{ rotate: `${panel.slash}deg` }],
   },
   title: {
     fontSize: fontSize.lg,

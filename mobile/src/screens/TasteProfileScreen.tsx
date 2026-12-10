@@ -17,6 +17,8 @@ import { api, getCurrentUser } from '../services/api';
 import { DnaProfile, User } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import FadeInView from '../components/FadeInView';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { spacing, borderRadius } from '../theme';
 import { defaultAvatarFor } from '../utils/helpers';
 
@@ -42,14 +44,14 @@ function StatTile({
 }) {
   const { colors } = useTheme();
   return (
-    <View style={[styles.statTile, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+    <NeonSurface tint={accent} style={styles.statTile}>
       <Text style={[styles.statValue, { color: accent }]} numberOfLines={1}>
         {value}
       </Text>
       <Text style={[styles.statLabel, { color: colors.textDim }]} numberOfLines={1}>
         {label}
       </Text>
-    </View>
+    </NeonSurface>
   );
 }
 
@@ -118,6 +120,7 @@ export default function TasteProfileScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.75} />
       <ScreenHeader
         title="Anime DNA"
         subtitle="Your taste, decoded"
@@ -195,7 +198,7 @@ export default function TasteProfileScreen() {
           <>
             {/* Hero / archetype */}
             <FadeInView delay={20}>
-              <View style={[styles.hero, { borderColor: `${fingerprint}55`, backgroundColor: colors.surface }]}>
+              <NeonSurface tint={fingerprint} active style={styles.hero}>
                 <View pointerEvents="none" style={[styles.heroGlow, { backgroundColor: `${fingerprint}2a` }]} />
                 <View pointerEvents="none" style={[styles.heroGlowAlt, { backgroundColor: `${tint}1a` }]} />
 
@@ -221,7 +224,7 @@ export default function TasteProfileScreen() {
 
                 <Text style={[styles.punchline, { color: fingerprint }]}>{profile.archetype.punchline}</Text>
                 <Text style={[styles.blurb, { color: colors.textMuted }]}>{profile.archetype.blurb}</Text>
-              </View>
+              </NeonSurface>
             </FadeInView>
 
             {/* Stats */}
@@ -238,19 +241,19 @@ export default function TasteProfileScreen() {
 
             {/* Watch style */}
             <FadeInView delay={90}>
-              <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <NeonSurface tint={tint} style={styles.card}>
                 <Text style={[styles.cardEyebrow, { color: colors.textDim }]}>WATCH STYLE</Text>
                 <Text style={[styles.cardTitle, { color: colors.text }]}>
                   {profile.watchStyle.emoji} {profile.watchStyle.label}
                 </Text>
                 <Text style={[styles.cardBody, { color: colors.textMuted }]}>{profile.watchStyle.note}</Text>
-              </View>
+              </NeonSurface>
             </FadeInView>
 
             {/* Top genres */}
             {profile.topGenres.length > 0 && (
               <FadeInView delay={120}>
-                <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <NeonSurface tint={tint} style={styles.card}>
                   <Text style={[styles.cardEyebrow, { color: colors.textDim }]}>TOP GENRES</Text>
                   {profile.topGenres.map((g, i) => {
                     const accent = i === 0 ? fingerprint : i === 1 ? '#c084fc' : '#22d3ee';
@@ -271,14 +274,14 @@ export default function TasteProfileScreen() {
                       </View>
                     );
                   })}
-                </View>
+                </NeonSurface>
               </FadeInView>
             )}
 
             {/* Genes */}
             {profile.genes.length > 0 && (
               <FadeInView delay={150}>
-                <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <NeonSurface tint={tint} style={styles.card}>
                   <Text style={[styles.cardEyebrow, { color: colors.textDim }]}>GENE SEQUENCE</Text>
                   <View style={styles.geneWrap}>
                     {profile.genes.map((gene, i) => {
@@ -296,25 +299,25 @@ export default function TasteProfileScreen() {
                       );
                     })}
                   </View>
-                </View>
+                </NeonSurface>
               </FadeInView>
             )}
 
             {/* Extras */}
             <FadeInView delay={180}>
               <View style={styles.miniRow}>
-                <View style={[styles.miniCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <NeonSurface tint={tint} style={styles.miniCard}>
                   <Text style={[styles.miniLabel, { color: colors.textDim }]}>FAVOURITE STUDIO</Text>
                   <Text style={[styles.miniValue, { color: colors.text }]} numberOfLines={2}>
                     {profile.favoriteStudio || 'Still undecided'}
                   </Text>
-                </View>
-                <View style={[styles.miniCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                </NeonSurface>
+                <NeonSurface tint={tint} style={styles.miniCard}>
                   <Text style={[styles.miniLabel, { color: colors.textDim }]}>PEAK YEAR</Text>
                   <Text style={[styles.miniValue, { color: colors.text }]}>
                     {profile.peakYear || '—'}
                   </Text>
-                </View>
+                </NeonSurface>
               </View>
             </FadeInView>
 
@@ -342,31 +345,28 @@ export default function TasteProfileScreen() {
 
 const styles = StyleSheet.create({
   shareBtn: { borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 12, paddingVertical: 5 },
-  shareText: { fontSize: 11, fontWeight: '900' },
+  shareText: { fontSize: 12, fontWeight: '900' },
   center: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 30, gap: 8 },
   centerTitle: { fontSize: 16, fontWeight: '800', marginTop: 4, textAlign: 'center' },
   centerText: { fontSize: 12, textAlign: 'center', lineHeight: 18 },
   primaryBtn: { marginTop: 10, borderRadius: borderRadius.md, paddingHorizontal: 18, paddingVertical: 10 },
-  primaryBtnText: { color: '#0a0a0f', fontSize: 12, fontWeight: '900' },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
   hero: {
     marginHorizontal: spacing.md,
     marginTop: spacing.md,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     padding: spacing.md,
-    overflow: 'hidden',
   },
   heroGlow: { position: 'absolute', right: -54, top: -60, width: 168, height: 168, borderRadius: 84 },
   heroGlowAlt: { position: 'absolute', left: -46, bottom: -66, width: 140, height: 140, borderRadius: 70 },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   avatarRing: { borderWidth: 2, borderRadius: 26, padding: 2 },
   avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#1a1a2e' },
-  heroName: { fontSize: 10.5, fontWeight: '700' },
+  heroName: { fontSize: 12.5, fontWeight: '700' },
   heroArchetype: { fontSize: 17, fontWeight: '900', lineHeight: 22, marginTop: 1 },
   fingerprint: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 5 },
-  fingerprintText: { color: '#0a0a0f', fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
+  fingerprintText: { color: '#FFFFFF', fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
   punchline: { fontSize: 12, fontWeight: '800', marginTop: 12 },
-  blurb: { fontSize: 11.5, lineHeight: 17, marginTop: 5 },
+  blurb: { fontSize: 12.5, lineHeight: 17, marginTop: 5 },
   statGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -376,8 +376,6 @@ const styles = StyleSheet.create({
   },
   statTile: {
     width: '31.5%',
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
     paddingVertical: 9,
     paddingHorizontal: 8,
   },
@@ -386,18 +384,16 @@ const styles = StyleSheet.create({
   card: {
     marginHorizontal: spacing.md,
     marginTop: spacing.md,
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
     padding: 12,
   },
   cardEyebrow: { fontSize: 8, fontWeight: '900', letterSpacing: 1.1, marginBottom: 6 },
   cardTitle: { fontSize: 14, fontWeight: '900' },
-  cardBody: { fontSize: 11.5, lineHeight: 17, marginTop: 4 },
+  cardBody: { fontSize: 12.5, lineHeight: 17, marginTop: 4 },
   genreRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
-  genreName: { width: 88, fontSize: 11, fontWeight: '800' },
+  genreName: { width: 88, fontSize: 12, fontWeight: '800' },
   genreTrack: { flex: 1, height: 5, borderRadius: 3, overflow: 'hidden' },
   genreFill: { height: 5, borderRadius: 3 },
-  genrePct: { width: 34, fontSize: 10, fontWeight: '900', textAlign: 'right' },
+  genrePct: { width: 34, fontSize: 12, fontWeight: '900', textAlign: 'right' },
   geneWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   geneChip: {
     flexDirection: 'row',
@@ -409,13 +405,13 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   geneDot: { width: 5, height: 5, borderRadius: 3 },
-  geneText: { fontSize: 10, fontWeight: '800', maxWidth: 130 },
+  geneText: { fontSize: 12, fontWeight: '800', maxWidth: 130 },
   miniRow: { flexDirection: 'row', gap: 8, paddingHorizontal: spacing.md, marginTop: spacing.md },
-  miniCard: { flex: 1, borderWidth: 1, borderRadius: borderRadius.md, padding: 10 },
+  miniCard: { flex: 1, padding: 10 },
   miniLabel: { fontSize: 7.5, fontWeight: '900', letterSpacing: 0.8 },
   miniValue: { fontSize: 12.5, fontWeight: '800', marginTop: 4 },
   formatRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: spacing.md, marginTop: spacing.md },
   formatChip: { borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 10, paddingVertical: 4 },
-  formatText: { fontSize: 10, fontWeight: '800' },
-  footnote: { fontSize: 9, textAlign: 'center', marginTop: spacing.lg },
+  formatText: { fontSize: 12, fontWeight: '800' },
+  footnote: { fontSize: 11, textAlign: 'center', marginTop: spacing.lg },
 });

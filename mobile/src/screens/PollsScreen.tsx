@@ -15,13 +15,49 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../hooks/useTheme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { api, getCurrentUser } from '../services/api';
+import { getScreenCache, setScreenCache } from '../utils/screenCache';
+import { useCachedLoader } from '../hooks/useCachedLoader';
+import { useSocialAuth } from '../hooks/useSocialAuth';
 import { PollItem } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import FadeInView from '../components/FadeInView';
 import PressableScale from '../components/PressableScale';
 import ErrorView from '../components/ErrorView';
 import { spacing, fontSize, borderRadius } from '../theme';
+import { alpha, auraTint, ink, neon, panel } from '../theme/cinematic';
 import { timeAgo } from '../utils/helpers';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+
+const POLL_CACHE_TTL = 3 * 60_000;
+type PollBundle = { polls: PollItem[]; loggedIn: boolean };
+
+function InkMarks({ tint, hero = false }: { tint: string; hero?: boolean }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      <View
+        style={[
+          styles.inkSpine,
+          {
+            backgroundColor: alpha(tint, hero ? 1 : 0.72),
+            width: hero ? panel.spine + 1 : panel.spine,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.inkSlash,
+          hero && styles.heroSlash,
+          {
+            backgroundColor: alpha(ink.line, hero ? 0.72 : 0.38),
+            width: hero ? 58 : 30,
+            transform: [{ rotate: `${panel.slash}deg` }],
+          },
+        ]}
+      />
+    </View>
+  );
+}
 
 function Bar({ pct, color, track }: { pct: number; color: string; track: string }) {
   const width = useRef(new Animated.Value(0)).current;
@@ -60,38 +96,51 @@ export default function PollsScreen() {
   const { colors, isLaunch } = useTheme();
   const tint = isLaunch ? '#22d3ee' : colors.primary;
 
-  const [polls, setPolls] = useState<PollItem[]>([]);
+  const { signedIn } = useSocialAuth();
+  const cacheKey = `polls:${signedIn ? 'in' : 'out'}:v1`;
+  const cached = useRef(getScreenCache<PollBundle>(cacheKey, POLL_CACHE_TTL)).current;
+  const [polls, setPolls] = useState<PollItem[]>(cached?.polls ?? []);
   const [myVotes, setMyVotes] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voting, setVoting] = useState<string | null>(null);
-  const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
+  const [loggedIn, setLoggedIn] = useState<boolean | null>(cached?.loggedIn ?? null);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const [data, user] = await Promise.all([
-        api.fun.polls(1, 30, false),
-        getCurrentUser().catch(() => null),
-      ]);
-      setPolls(data.polls || []);
-      setLoggedIn(!!user);
-    } catch {
-      setError('Could not load polls right now.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  const fetchPolls = useCallback(async (): Promise<PollBundle> => {
+    const [data, user] = await Promise.all([
+      api.fun.polls(1, 30, false),
+      getCurrentUser().catch(() => null),
+    ]);
+    return { polls: data.polls || [], loggedIn: !!user };
   }, []);
 
+  const loadCached = useCachedLoader<PollBundle>(cacheKey, fetchPolls, POLL_CACHE_TTL);
+
+  const load = useCallback(
+    async (force = false) => {
+      setError(null);
+      try {
+        const { data } = await loadCached(force);
+        setPolls(data.polls);
+        setLoggedIn(data.loggedIn);
+      } catch {
+        setError('Could not load polls right now.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [loadCached]
+  );
+
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const onRefresh = () => {
     setRefreshing(true);
-    load();
+    void load(true);
   };
 
   const vote = async (poll: PollItem, optionId: string) => {
@@ -107,17 +156,17 @@ export default function PollsScreen() {
     try {
       const updated = await api.fun.votePoll(poll.id, optionId);
       setMyVotes((m) => ({ ...m, [poll.id]: optionId }));
-      setPolls((list) =>
-        list.map((p) =>
-          p.id === poll.id
-            ? {
-                ...p,
-                ...updated,
-                options: updated?.options?.length ? updated.options : p.options,
-              }
-            : p
-        )
+      const nextPolls = polls.map((p) =>
+        p.id === poll.id
+          ? {
+              ...p,
+              ...updated,
+              options: updated?.options?.length ? updated.options : p.options,
+            }
+          : p
       );
+      setPolls(nextPolls);
+      setScreenCache(cacheKey, { polls: nextPolls, loggedIn: !!loggedIn });
     } catch (e: any) {
       Alert.alert('Vote failed', e?.message || 'Please try again in a moment.');
     } finally {
@@ -130,6 +179,7 @@ export default function PollsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt={auraTint(1)} intensity={0.85} />
       <ScreenHeader
         title="Community Polls"
         emoji="🗳️"
@@ -150,6 +200,17 @@ export default function PollsScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={tint} />
           }
         >
+          <FadeInView delay={20} duration={460} from="right">
+            <NeonSurface tint={neon.violet} active style={styles.hero}>
+              <InkMarks tint={neon.violet} hero />
+              <Text style={[styles.heroEyebrow, { color: neon.violet }]}>COMMUNITY PULSE</Text>
+              <Text style={[styles.heroTitle, { color: colors.text }]}>Have your say</Text>
+              <Text style={[styles.heroCopy, { color: colors.textMuted }]}>
+                Vote on live polls and watch the fandom's answers take shape.
+              </Text>
+            </NeonSurface>
+          </FadeInView>
+
           {polls.length === 0 && (
             <View style={styles.empty}>
               <Text style={styles.emptyEmoji}>🗳️</Text>
@@ -164,8 +225,17 @@ export default function PollsScreen() {
             const votedOption = myVotes[poll.id];
             const total = totalVotes(poll);
             return (
-              <FadeInView key={poll.id} delay={pi * 70}>
-                <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <FadeInView
+                key={poll.id}
+                delay={pi * 70}
+                from={pi % 2 ? 'right' : 'left'}
+              >
+                <NeonSurface
+                  tint={tint}
+                  active={!!votedOption}
+                  style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  <InkMarks tint={tint} />
                   <View style={styles.cardHead}>
                     <View style={[styles.liveTag, { backgroundColor: `${tint}1f` }]}>
                       <Text style={[styles.liveTagText, { color: tint }]}>● POLL</Text>
@@ -209,13 +279,16 @@ export default function PollsScreen() {
                       }
 
                       return (
-                        <View
+                        <NeonSurface
                           key={opt.id}
+                          tint={tint}
+                          active={isMine}
                           style={[
                             styles.resultRow,
                             { borderColor: isMine ? tint : colors.border },
                           ]}
                         >
+                          <InkMarks tint={tint} />
                           <View style={styles.resultTop}>
                             <Text
                               style={[styles.resultLabel, { color: isMine ? tint : colors.text }]}
@@ -232,7 +305,7 @@ export default function PollsScreen() {
                           <Text style={[styles.voteCount, { color: colors.textDim }]}>
                             {votes} vote{votes === 1 ? '' : 's'}
                           </Text>
-                        </View>
+                        </NeonSurface>
                       );
                     })}
                   </View>
@@ -247,7 +320,7 @@ export default function PollsScreen() {
                       </TouchableOpacity>
                     )}
                   </View>
-                </View>
+                </NeonSurface>
               </FadeInView>
             );
           })}
@@ -258,6 +331,9 @@ export default function PollsScreen() {
 }
 
 const styles = StyleSheet.create({
+  inkSpine: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  inkSlash: { position: 'absolute', top: 9, right: 12, height: 2, borderRadius: 1 },
+  heroSlash: { top: 14, right: 22, height: 3 },
   center: {
     flex: 1,
     alignItems: 'center',
@@ -282,6 +358,27 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     paddingHorizontal: spacing.lg,
   },
+  hero: {
+    borderWidth: 1,
+    borderRadius: borderRadius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+  },
+  heroEyebrow: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.4,
+  },
+  heroTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    marginTop: 6,
+  },
+  heroCopy: {
+    fontSize: fontSize.xs,
+    lineHeight: 18,
+    marginTop: 8,
+  },
   card: {
     borderWidth: 1,
     borderRadius: borderRadius.lg,
@@ -300,12 +397,12 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   liveTagText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1,
   },
   meta: {
-    fontSize: 10,
+    fontSize: 12,
   },
   title: {
     fontSize: fontSize.md,
@@ -334,7 +431,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   voteArrow: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
   resultRow: {
@@ -369,7 +466,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   voteCount: {
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 4,
   },
   cardFoot: {
@@ -379,10 +476,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   totalVotes: {
-    fontSize: 10,
+    fontSize: 12,
   },
   signInHint: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
 });

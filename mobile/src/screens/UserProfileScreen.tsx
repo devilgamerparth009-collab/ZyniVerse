@@ -14,6 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import ScreenHeader from '../components/ScreenHeader';
 import FadeInView from '../components/FadeInView';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { useTheme } from '../hooks/useTheme';
 import { spacing, fontSize, borderRadius } from '../theme';
 import { api } from '../services/api';
@@ -181,6 +183,7 @@ export default function UserProfileScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={colors.primary} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader title={profile.username} emoji="👤" subtitle={`Level ${profile.level}`} />
       <ScrollView
         contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xxl }}
@@ -189,12 +192,7 @@ export default function UserProfileScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        <View
-          style={[
-            styles.banner,
-            { backgroundColor: colors.surface, borderColor: colors.border, paddingTop: spacing.lg },
-          ]}
-        >
+        <NeonSurface tint={colors.primary} active style={[styles.banner, { paddingTop: spacing.lg }]}>
           {!!profile.banner && (
             <Image
               source={{ uri: absoluteAvatarUrl(profile.banner) }}
@@ -268,17 +266,14 @@ export default function UserProfileScreen() {
               </TouchableOpacity>
             </View>
           )}
-        </View>
+        </NeonSurface>
 
         <FadeInView delay={60} style={styles.statsGrid}>
           {stats.map((s) => (
-            <View
-              key={s.label}
-              style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            >
+            <NeonSurface key={s.label} tint={colors.primary} style={styles.statCard}>
               <Text style={[styles.statValue, { color: colors.text }]}>{s.value}</Text>
               <Text style={[styles.statLabel, { color: colors.textMuted }]}>{s.label}</Text>
-            </View>
+            </NeonSurface>
           ))}
         </FadeInView>
 
@@ -287,10 +282,7 @@ export default function UserProfileScreen() {
           <Text style={[styles.empty, { color: colors.textMuted }]}>No public activity yet.</Text>
         ) : (
           profile.activities.map((a) => (
-            <View
-              key={a.id}
-              style={[styles.activityRow, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            >
+            <NeonSurface key={a.id} tint={colors.primary} style={styles.activityRow}>
               {a.mediaImage ? (
                 <Image source={{ uri: a.mediaImage }} style={styles.activityImage} />
               ) : (
@@ -306,7 +298,7 @@ export default function UserProfileScreen() {
                   {timeAgo(a.createdAt)}
                 </Text>
               </View>
-            </View>
+            </NeonSurface>
           ))
         )}
       </ScrollView>
@@ -317,11 +309,8 @@ export default function UserProfileScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   banner: {
-    borderBottomWidth: 1,
-    borderTopWidth: 0,
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,
-    overflow: 'hidden',
   },
   bannerImage: { height: 96, borderRadius: borderRadius.md, marginBottom: spacing.sm },
   identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
@@ -335,23 +324,21 @@ const styles = StyleSheet.create({
   socialRow: { flexDirection: 'row', marginTop: spacing.md, gap: spacing.sm },
   socialItem: { flex: 1, alignItems: 'center' },
   socialValue: { fontSize: fontSize.md, fontWeight: '900' },
-  socialLabel: { fontSize: 10, fontWeight: '600', marginTop: 2 },
+  socialLabel: { fontSize: 12, fontWeight: '600', marginTop: 2 },
   actionRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md, alignItems: 'center' },
   primaryBtn: { borderRadius: borderRadius.md, paddingVertical: spacing.sm + 2, alignItems: 'center' },
-  primaryText: { color: '#0a0a0f', fontSize: fontSize.sm, fontWeight: '900' },
+  primaryText: { color: '#FFFFFF', fontSize: fontSize.sm, fontWeight: '900' },
   outlineBtn: { borderRadius: borderRadius.md, paddingVertical: spacing.sm + 2, alignItems: 'center', borderWidth: 1 },
   outlineText: { fontSize: fontSize.sm, fontWeight: '800' },
   iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, padding: spacing.md },
   statCard: {
     width: '47%',
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
     padding: spacing.md,
     alignItems: 'center',
   },
   statValue: { fontSize: fontSize.lg, fontWeight: '900' },
-  statLabel: { fontSize: 11, fontWeight: '600', marginTop: 2 },
+  statLabel: { fontSize: 12, fontWeight: '600', marginTop: 2 },
   sectionTitle: {
     fontSize: fontSize.md,
     fontWeight: '800',
@@ -363,15 +350,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
     padding: spacing.sm,
     marginHorizontal: spacing.md,
     marginBottom: spacing.sm,
   },
   activityImage: { width: 44, height: 56, borderRadius: 8 },
   activityTitle: { fontSize: fontSize.sm, fontWeight: '600' },
-  activityMeta: { fontSize: 10, marginTop: 3 },
+  activityMeta: { fontSize: 12, marginTop: 3 },
   emptyBox: { alignItems: 'center', marginTop: spacing.xxl, paddingHorizontal: spacing.lg },
   emptyEmoji: { fontSize: 40, marginBottom: spacing.sm },
   empty: { fontSize: fontSize.sm, textAlign: 'center', marginTop: spacing.sm },

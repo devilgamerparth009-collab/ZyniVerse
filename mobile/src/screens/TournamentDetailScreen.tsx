@@ -16,7 +16,7 @@ import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { clearScreenCache, getScreenCache, setScreenCache } from '../utils/screenCache';
 import { colors, spacing, fontSize, borderRadius, themed } from '../theme';
-import { alpha } from '../theme/cinematic';
+import { alpha, auraTint, ink, panel } from '../theme/cinematic';
 import { useTheme } from '../hooks/useTheme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { api } from '../services/api';
@@ -60,6 +60,41 @@ const DETAIL_TICKER = [
   { text: 'Dream 16', icon: '🌟', color: '#60a5fa' },
   { text: 'Fan Vote', icon: '🗳️', color: '#fb923c' },
 ];
+
+function InkMarks({ tint, hero = false, foil = false }: { tint: string; hero?: boolean; foil?: boolean }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      <View
+        style={[
+          styles.inkSpine,
+          {
+            backgroundColor: alpha(tint, hero ? 1 : 0.72),
+            width: hero ? panel.spine + 1 : panel.spine,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.inkSlash,
+          hero && styles.heroSlash,
+          {
+            backgroundColor: alpha(ink.line, hero ? 0.72 : 0.38),
+            width: hero ? 58 : 30,
+            transform: [{ rotate: `${panel.slash}deg` }],
+          },
+        ]}
+      />
+      {foil ? (
+        <View
+          style={[
+            styles.foilSlash,
+            { backgroundColor: alpha(tint, 0.85), transform: [{ rotate: `${panel.slash}deg` }] },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
 
 function pad(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -242,8 +277,10 @@ export default function TournamentDetailScreen() {
         setMyPollVote(poll.myPollVote ?? null);
         setMyVotes(d.myVotes || {});
         setScreenCache(cacheKey, { detail: d, myPollVote: poll.myPollVote ?? null });
-      } catch {
-        if (force || !getScreenCache(cacheKey)) setError('Could not load tournament');
+      } catch (e: any) {
+        if (force || !getScreenCache(cacheKey)) {
+          setError(e?.message ? `Could not load tournament: ${e.message}` : 'Could not load tournament');
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -438,6 +475,7 @@ export default function TournamentDetailScreen() {
           corners={rank <= 3}
           style={styles.participantFrame}
         >
+          <InkMarks tint={accent} foil={rank <= 3 || voted} />
           <View style={styles.participantVisual}>
             {backdrop ? (
               <SafeImage
@@ -487,14 +525,16 @@ export default function TournamentDetailScreen() {
                 myPollVote && !voted ? styles.voteCtaMuted : null,
               ]}
             >
-              <Text
-                style={[
-                  styles.voteCtaText,
-                  { color: voted ? ARENA_GREEN : myPollVote ? colors.textDim : '#ffffff' },
-                ]}
-              >
-                {busy ? 'Voting…' : voted ? '✓ Voted' : myPollVote ? 'One vote used' : 'Vote'}
-              </Text>
+              <View style={styles.stampSkew}>
+                <Text
+                  style={[
+                    styles.voteCtaText,
+                    { color: voted ? ARENA_GREEN : myPollVote ? colors.textDim : '#ffffff' },
+                  ]}
+                >
+                  {busy ? 'Voting…' : voted ? '✓ Voted' : myPollVote ? 'One vote used' : 'Vote'}
+                </Text>
+              </View>
             </PressableScale>
           </View>
         </ArenaNeonFrame>
@@ -563,6 +603,7 @@ export default function TournamentDetailScreen() {
         delay={Math.min(index * 70, 280)}
         offset={16}
         duration={420}
+        from={side === 'A' ? 'left' : 'right'}
         style={styles.duelSideWrap}
       >
         <ArenaNeonFrame
@@ -571,6 +612,7 @@ export default function TournamentDetailScreen() {
           active={canVote || isWinner}
           style={[styles.duelSide, loser ? styles.duelSideLoser : null]}
         >
+          <InkMarks tint={isWinner ? ARENA_GREEN : color} foil={isWinner || myChoice === side} />
           {isWinner ? (
             <View style={styles.advancedBadge}>
               <Text style={styles.advancedBadgeText}>👑 ADVANCED</Text>
@@ -620,21 +662,23 @@ export default function TournamentDetailScreen() {
                 !canVote ? styles.voteCtaMuted : null,
               ]}
             >
-              <Text
-                style={[
-                  styles.voteCtaText,
-                  {
-                    color:
-                      isWinner || myChoice === side
-                        ? ARENA_GREEN
-                        : canVote
-                          ? '#ffffff'
-                          : colors.textDim,
-                  },
-                ]}
-              >
-                {cta}
-              </Text>
+              <View style={styles.stampSkew}>
+                <Text
+                  style={[
+                    styles.voteCtaText,
+                    {
+                      color:
+                        isWinner || myChoice === side
+                          ? ARENA_GREEN
+                          : canVote
+                            ? '#ffffff'
+                            : colors.textDim,
+                    },
+                  ]}
+                >
+                  {cta}
+                </Text>
+              </View>
             </PressableScale>
           </View>
         </ArenaNeonFrame>
@@ -646,7 +690,7 @@ export default function TournamentDetailScreen() {
     const total = match.votesA + match.votesB;
     const winnerName = match.winner?.charName;
     return (
-      <FadeInView key={match.id} delay={Math.min(index * 55, 260)} offset={18}>
+      <FadeInView key={match.id} delay={Math.min(index * 55, 260)} offset={18} from="up">
         <ArenaNeonFrame
           accent={isLiveRound ? ARENA_MAGENTA : ARENA_VIOLET}
           secondary={ARENA_CYAN}
@@ -654,6 +698,7 @@ export default function TournamentDetailScreen() {
           corners={false}
           style={styles.matchFrame}
         >
+          <InkMarks tint={isLiveRound ? ARENA_MAGENTA : ARENA_VIOLET} foil={isLiveRound} />
           <View style={styles.matchMetaRow}>
             <Text style={[styles.matchMeta, { color: colors.textDim }]}>
               {shownRound?.label || `Round ${shownRoundNumber}`} · Match {match.position}
@@ -716,7 +761,11 @@ export default function TournamentDetailScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      <AmbientGlow tint={primaryAccent} tintAlt={ARENA_MAGENTA} intensity={0.8} />
+      <AmbientGlow
+        tint={primaryAccent}
+        tintAlt={auraTint(1 + Math.min(4, tournament.currentRound || 0))}
+        intensity={0.8}
+      />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[
@@ -728,8 +777,9 @@ export default function TournamentDetailScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        <FadeInView delay={0} offset={12} style={styles.heroWrap}>
+        <FadeInView delay={0} offset={12} from="right" style={styles.heroWrap}>
           <ArenaNeonFrame accent={meta.color} secondary={ARENA_CYAN} style={styles.heroFrame}>
+            <InkMarks tint={meta.color} hero foil />
             <View style={styles.heroContent}>
               <ArenaConsoleLabel label={`${meta.label} Tournament`} accent={meta.color} />
               <Text style={[styles.heroTitle, { color: colors.text }]}>{tournament.title}</Text>
@@ -768,9 +818,11 @@ export default function TournamentDetailScreen() {
                         style={[styles.creatorBtn, { backgroundColor: item.tint }]}
                       >
                         {managing === item.action ? (
-                          <ActivityIndicator size="small" color="#0a0a0f" />
+                          <ActivityIndicator size="small" color="#FFFFFF" />
                         ) : (
-                          <Text style={styles.creatorBtnText}>{item.label}</Text>
+                          <View style={styles.stampSkew}>
+                            <Text style={styles.creatorBtnText}>{item.label}</Text>
+                          </View>
                         )}
                       </PressableScale>
                     ))}
@@ -788,8 +840,9 @@ export default function TournamentDetailScreen() {
         </FadeInView>
 
         {champion ? (
-          <FadeInView delay={70} offset={16} style={styles.championWrap}>
+          <FadeInView delay={70} offset={16} from="right" style={styles.championWrap}>
             <ArenaNeonFrame accent={ARENA_GREEN} secondary={ARENA_CYAN} style={styles.championFrame}>
+              <InkMarks tint={ARENA_GREEN} hero foil />
               <View style={styles.championContent}>
                 <ArenaConsoleLabel label="🏆 CHAMPION" accent={ARENA_GREEN} />
                 <View style={[styles.championImageWrap, { borderColor: alpha(ARENA_GREEN, 0.65) }]}>
@@ -818,6 +871,7 @@ export default function TournamentDetailScreen() {
                 corners={false}
                 style={styles.countdownFrame}
               >
+                <InkMarks tint={ARENA_CYAN} foil />
                 <View style={styles.countdownContent}>
                   {tournament.status === 'qualifying' ? (
                     <Countdown endsAt={tournament.qualifyingEndsAt} />
@@ -943,6 +997,7 @@ export default function TournamentDetailScreen() {
                   </View>
                 ) : (
                   <ArenaNeonFrame accent={ARENA_VIOLET} secondary={ARENA_CYAN} corners={false} active={false} style={styles.emptyFrame}>
+                    <InkMarks tint={ARENA_VIOLET} />
                     <View style={styles.emptyContent}>
                       <Text style={styles.emptyEmoji}>🔒</Text>
                       <Text style={[styles.emptyTitle, { color: colors.text }]}>
@@ -957,6 +1012,7 @@ export default function TournamentDetailScreen() {
               </>
             ) : (
               <ArenaNeonFrame accent={ARENA_VIOLET} secondary={ARENA_CYAN} corners={false} active={false} style={styles.emptyFrame}>
+                <InkMarks tint={ARENA_VIOLET} />
                 <View style={styles.emptyContent}>
                   <Text style={styles.emptyEmoji}>🏆</Text>
                   <Text style={[styles.emptyTitle, { color: colors.text }]}>No matches yet</Text>
@@ -988,6 +1044,35 @@ const styles = themed(() => ({
   scrollContent: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
+  },
+  inkSpine: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  inkSlash: {
+    position: 'absolute',
+    top: 9,
+    right: 12,
+    height: 2,
+    borderRadius: 1,
+  },
+  heroSlash: {
+    top: 14,
+    right: 22,
+    height: 3,
+  },
+  foilSlash: {
+    position: 'absolute',
+    top: 20,
+    right: 6,
+    width: 46,
+    height: 1,
+    opacity: 0.8,
+  },
+  stampSkew: {
+    transform: [{ skewX: '-8deg' }],
   },
   heroWrap: { marginBottom: spacing.md },
   heroFrame: {
@@ -1074,7 +1159,7 @@ const styles = themed(() => ({
     borderWidth: 1,
   },
   creatorPanelTitle: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1,
     marginBottom: spacing.sm,
@@ -1091,7 +1176,7 @@ const styles = themed(() => ({
     shadowRadius: 10,
     elevation: 5,
   },
-  creatorBtnText: { color: '#0a0a0f', fontSize: fontSize.xs, fontWeight: '900' },
+  creatorBtnText: { color: '#FFFFFF', fontSize: fontSize.xs, fontWeight: '900' },
   errorStrip: {
     width: '100%',
     marginTop: spacing.sm,
@@ -1112,14 +1197,14 @@ const styles = themed(() => ({
   },
   countdownMetaRow: { flexDirection: 'row', alignItems: 'baseline', gap: 5, marginTop: 6 },
   countdownMeta: { fontSize: fontSize.sm, fontWeight: '900' },
-  countdownMetaLabel: { fontSize: 10 },
+  countdownMetaLabel: { fontSize: 12 },
   listHeading: { marginTop: spacing.lg, marginBottom: spacing.sm, gap: spacing.sm },
   listTitle: {
     fontSize: 13,
     fontWeight: '900',
     letterSpacing: 1.1,
   },
-  listSub: { fontSize: 10, marginTop: 3 },
+  listSub: { fontSize: 12, marginTop: 3 },
   searchShell: {
     height: 42,
     flexDirection: 'row',
@@ -1177,7 +1262,7 @@ const styles = themed(() => ({
   participantName: { fontSize: fontSize.sm, fontWeight: '900', minHeight: 34 },
   voteCountRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4, marginTop: 2, marginBottom: 6 },
   participantVotes: { fontSize: 21, fontWeight: '900' },
-  voteCountLabel: { fontSize: 9, fontWeight: '800', letterSpacing: 0.3 },
+  voteCountLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.3 },
   voteCta: {
     minHeight: 38,
     marginTop: spacing.sm,
@@ -1200,8 +1285,15 @@ const styles = themed(() => ({
     borderWidth: 1,
     alignItems: 'center',
     zIndex: 5,
+    transform: [{ skewX: '-8deg' }],
   },
-  rankText: { fontSize: 10, fontWeight: '900' },
+  rankText: {
+    fontSize: 12,
+    fontWeight: '900',
+    textShadowColor: alpha(ARENA_MAGENTA, 0.65),
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 6,
+  },
   votedRibbon: {
     position: 'absolute',
     top: 36,
@@ -1232,16 +1324,16 @@ const styles = themed(() => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  roundNumberText: { fontSize: 10, fontWeight: '900' },
+  roundNumberText: { fontSize: 12, fontWeight: '900' },
   roundCopy: { flex: 1 },
   roundLabel: { fontSize: fontSize.xs, fontWeight: '900' },
-  roundCount: { fontSize: 9, marginTop: 2 },
+  roundCount: { fontSize: 11, marginTop: 2 },
   liveDot: { width: 7, height: 7, borderRadius: 4 },
   matchList: { gap: spacing.md },
   matchFrame: { borderRadius: borderRadius.lg, padding: spacing.sm },
   matchMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
-  matchMeta: { fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },
-  matchTotal: { fontSize: 10, fontWeight: '800' },
+  matchMeta: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  matchTotal: { fontSize: 12, fontWeight: '800' },
   matchGrid: { flexDirection: 'row', gap: spacing.xs },
   duelSideWrap: { flex: 1, minWidth: 0 },
   duelSide: { borderRadius: borderRadius.md, height: 290 },
@@ -1315,7 +1407,7 @@ const styles = themed(() => ({
     borderRadius: borderRadius.full,
     borderWidth: 1,
   },
-  vsCountText: { fontSize: 9, fontWeight: '800' },
+  vsCountText: { fontSize: 11, fontWeight: '800' },
   advanceStrip: {
     marginTop: spacing.sm,
     paddingVertical: 7,

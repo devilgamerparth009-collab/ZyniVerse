@@ -13,11 +13,55 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../hooks/useTheme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { api, getCurrentUser } from '../services/api';
+import { getScreenCache } from '../utils/screenCache';
+import { useCachedLoader } from '../hooks/useCachedLoader';
+import { useSocialAuth } from '../hooks/useSocialAuth';
 import { LeaderboardEntry } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import FadeInView from '../components/FadeInView';
 import ErrorView from '../components/ErrorView';
 import { spacing, fontSize, borderRadius } from '../theme';
+import { alpha, auraTint, ink, neon, panel } from '../theme/cinematic';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+
+const LEADERBOARD_CACHE_TTL = 3 * 60_000;
+type LeaderboardBundle = { entries: LeaderboardEntry[]; total: number; myId: string | null };
+
+function InkMarks({ tint, hero = false, foil = false }: { tint: string; hero?: boolean; foil?: boolean }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      <View
+        style={[
+          styles.inkSpine,
+          {
+            backgroundColor: alpha(tint, hero ? 1 : 0.72),
+            width: hero ? panel.spine + 1 : panel.spine,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.inkSlash,
+          hero && styles.heroSlash,
+          {
+            backgroundColor: alpha(ink.line, hero ? 0.72 : 0.38),
+            width: hero ? 58 : 30,
+            transform: [{ rotate: `${panel.slash}deg` }],
+          },
+        ]}
+      />
+      {foil ? (
+        <View
+          style={[
+            styles.foilSlash,
+            { backgroundColor: alpha(tint, 0.85), transform: [{ rotate: `${panel.slash}deg` }] },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
 
 function PodiumCard({
   entry,
@@ -91,38 +135,51 @@ export default function LeaderboardScreen() {
   const { colors, isLaunch } = useTheme();
   const tint = isLaunch ? '#22d3ee' : colors.primary;
 
-  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
-  const [total, setTotal] = useState(0);
-  const [myId, setMyId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { signedIn } = useSocialAuth();
+  const cacheKey = `leaderboard:${signedIn ? 'in' : 'out'}:v1`;
+  const cached = useRef(getScreenCache<LeaderboardBundle>(cacheKey, LEADERBOARD_CACHE_TTL)).current;
+  const [entries, setEntries] = useState<LeaderboardEntry[]>(cached?.entries ?? []);
+  const [total, setTotal] = useState(cached?.total ?? 0);
+  const [myId, setMyId] = useState<string | null>(cached?.myId ?? null);
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const [data, user] = await Promise.all([
-        api.fun.leaderboard(100, 0),
-        getCurrentUser().catch(() => null),
-      ]);
-      setEntries(data.entries || []);
-      setTotal(data.total || 0);
-      setMyId(user?.id || null);
-    } catch {
-      setError('Could not load the leaderboard.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  const fetchLeaderboard = useCallback(async (): Promise<LeaderboardBundle> => {
+    const [data, user] = await Promise.all([
+      api.fun.leaderboard(100, 0),
+      getCurrentUser().catch(() => null),
+    ]);
+    return { entries: data.entries || [], total: data.total || 0, myId: user?.id || null };
   }, []);
 
+  const loadCached = useCachedLoader<LeaderboardBundle>(cacheKey, fetchLeaderboard, LEADERBOARD_CACHE_TTL);
+
+  const load = useCallback(
+    async (force = false) => {
+      setError(null);
+      try {
+        const { data } = await loadCached(force);
+        setEntries(data.entries);
+        setTotal(data.total);
+        setMyId(data.myId);
+      } catch {
+        setError('Could not load the leaderboard.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [loadCached]
+  );
+
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const onRefresh = () => {
     setRefreshing(true);
-    load();
+    void load(true);
   };
 
   const myRank = myId ? entries.findIndex((e) => e.userId === myId) + 1 : 0;
@@ -131,6 +188,7 @@ export default function LeaderboardScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt={auraTint(myRank || 1)} intensity={0.9} />
       <ScreenHeader title="Leaderboard" emoji="🏆" subtitle="The most active fans on ZyniVerse" accent={tint} />
 
       {loading ? (
@@ -147,8 +205,10 @@ export default function LeaderboardScreen() {
           }
         >
           {/* Podium */}
-          <View style={[styles.podium, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.podiumKicker, { color: tint }]}>HALL OF FAME</Text>
+          <FadeInView delay={20} duration={480} from="right">
+            <NeonSurface tint={tint} active style={[styles.podium, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <InkMarks tint={tint} hero foil />
+              <Text style={[styles.podiumKicker, { color: tint }]}>HALL OF FAME</Text>
             <View style={styles.podiumRow}>
               <PodiumCard
                 entry={top3[1]}
@@ -162,7 +222,7 @@ export default function LeaderboardScreen() {
               <PodiumCard
                 entry={top3[0]}
                 place={1}
-                color="#fbbf24"
+                color={neon.amber}
                 height={112}
                 tint={tint}
                 colors={colors}
@@ -182,7 +242,8 @@ export default function LeaderboardScreen() {
               {total} ranked fans
               {myRank > 0 ? ` · you're #${myRank}` : ''}
             </Text>
-          </View>
+            </NeonSurface>
+          </FadeInView>
 
           {/* Rest of the list */}
           <View style={[styles.list, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -195,14 +256,19 @@ export default function LeaderboardScreen() {
               const isMe = entry.userId === myId;
               return (
                 <FadeInView key={entry.userId} delay={Math.min(i * 35, 500)} offset={8}>
-                  <View
+                  <NeonSurface
+                    tint={tint}
+                    active={isMe}
                     style={[
                       styles.row,
                       { borderTopColor: colors.border },
                       isMe && { backgroundColor: `${tint}12` },
                     ]}
                   >
-                    <Text style={[styles.rank, { color: colors.textMuted }]}>{i + 4}</Text>
+                    <InkMarks tint={tint} foil={isMe} />
+                    <View style={styles.rankWrap}>
+                      <Text style={[styles.rank, { color: isMe ? tint : colors.textMuted }]}>{i + 4}</Text>
+                    </View>
                     {entry.avatar ? (
                       <Image source={{ uri: entry.avatar }} style={styles.avatar} />
                     ) : (
@@ -224,7 +290,7 @@ export default function LeaderboardScreen() {
                     <Text style={[styles.points, { color: isMe ? tint : colors.text }]}>
                       {entry.points.toLocaleString()}
                     </Text>
-                  </View>
+                  </NeonSurface>
                 </FadeInView>
               );
             })}
@@ -236,6 +302,10 @@ export default function LeaderboardScreen() {
 }
 
 const styles = StyleSheet.create({
+  inkSpine: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  inkSlash: { position: 'absolute', top: 9, right: 12, height: 2, borderRadius: 1 },
+  heroSlash: { top: 14, right: 22, height: 3 },
+  foilSlash: { position: 'absolute', top: 20, right: 6, width: 46, height: 1, opacity: 0.8 },
   center: {
     flex: 1,
     alignItems: 'center',
@@ -271,7 +341,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   podiumName: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
     maxWidth: 92,
     textAlign: 'center',
@@ -302,7 +372,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   totalText: {
-    fontSize: 10,
+    fontSize: 12,
     textAlign: 'center',
     marginTop: spacing.sm,
   },
@@ -325,10 +395,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  rankWrap: {
+    width: 28,
+    transform: [{ skewX: '-8deg' }],
+  },
   rank: {
     width: 28,
     fontSize: fontSize.sm,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   avatar: {
     width: 36,
@@ -345,7 +419,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   meta: {
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 1,
   },
   points: {

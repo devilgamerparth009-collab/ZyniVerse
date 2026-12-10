@@ -4,23 +4,34 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  Dimensions,
   TextInput,
   ActivityIndicator,
   Alert,
   Animated,
-  Easing,
   Modal,
   Linking,
+  TouchableOpacity,
+  Image,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
+import Reanimated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { useTabBarMetrics } from '../hooks/useTabBarHeight';
 import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
 import { alpha } from '../theme/cinematic';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import PosterShade from '../components/cinematic/PosterShade';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import GlassPanel from '../components/cinematic/GlassPanel';
+import CountUp from '../components/cinematic/CountUp';
 import { useTheme } from '../hooks/useTheme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useAnime } from '../hooks/useAnime';
@@ -29,6 +40,7 @@ import PressableScale from '../components/PressableScale';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorView from '../components/ErrorView';
 import FillerProgress from '../components/FillerProgress';
+import RatingSelector from '../components/RatingSelector';
 import SafeImage from '../components/SafeImage';
 import AdBanner from '../components/AdBanner';
 import { formatScore, getScoreColor, LIST_STATUS_LABEL } from '../utils/helpers';
@@ -47,8 +59,6 @@ import {
 import { DubLanguage, getPreferredDubLanguage } from '../services/prefs';
 import { maybePromptForReview } from '../services/reviewPrompt';
 import { shareAnime } from '../services/share';
-
-const SCREEN_WIDTH = Dimensions.get('window').width;
 
 const STATUS_OPTIONS: ListStatus[] = ['CURRENT', 'COMPLETED', 'PLANNING', 'PAUSED', 'DROPPED', 'REWATCHING'];
 
@@ -72,30 +82,58 @@ const DUB_LANGUAGE_COLORS: Record<DubLanguageLabel, string> = {
   Bengali: '#a3e635',
 };
 
-/** Local brand marks for streaming platforms — no remote logo fetch or API call. */
-const WATCH_BRANDS: { match: RegExp; mark: string; color: string }[] = [
-  { match: /youtube/i, mark: '▶', color: '#ff0033' },
-  { match: /netflix/i, mark: 'N', color: '#e50914' },
-  { match: /prime|amazon/i, mark: 'prime', color: '#00a8e1' },
-  { match: /disney|hotstar|jio/i, mark: 'D+', color: '#1f80e0' },
-  { match: /crunchyroll/i, mark: 'CR', color: '#f47521' },
-  { match: /hulu/i, mark: 'h', color: '#1ce783' },
-  { match: /sony.?liv|liv/i, mark: 'LIV', color: '#7c3aed' },
-  { match: /zee5|zee/i, mark: 'Z5', color: '#8b5cf6' },
-  { match: /viu/i, mark: 'V', color: '#e60012' },
-  { match: /tubi/i, mark: 'T', color: '#f6871f' },
-  { match: /iqiyi/i, mark: 'iQ', color: '#00b837' },
-  { match: /bilibili/i, mark: 'b', color: '#fb7299' },
-  { match: /mubi/i, mark: 'M', color: '#e60000' },
-  { match: /kocowa/i, mark: 'K', color: '#ff2d55' },
-  { match: /muse/i, mark: 'M', color: '#ff4d78' },
+/** Streaming platform brands. Shows a real favicon/logo when possible, with text fallback. */
+const WATCH_BRANDS: { match: RegExp; mark: string; color: string; name?: string; domain?: string }[] = [
+  { match: /crunchyroll/i, mark: 'CR', color: '#F47521', name: 'Crunchyroll', domain: 'crunchyroll.com' },
+  { match: /netflix/i, mark: 'N', color: '#E50914', name: 'Netflix', domain: 'netflix.com' },
+  { match: /prime|amazon/i, mark: 'PV', color: '#00A8E1', name: 'Prime Video', domain: 'primevideo.com' },
+  { match: /disney|hotstar|jio/i, mark: 'D+', color: '#1F80E0', name: 'Disney+ Hotstar', domain: 'hotstar.com' },
+  { match: /youtube/i, mark: 'YT', color: '#FF0033', name: 'YouTube', domain: 'youtube.com' },
+  { match: /hulu/i, mark: 'H', color: '#1CE783', name: 'Hulu', domain: 'hulu.com' },
+  { match: /hidive/i, mark: 'HD', color: '#00BAFF', name: 'HIDIVE', domain: 'hidive.com' },
+  { match: /sony.?liv|\bliv\b/i, mark: 'LIV', color: '#7C3AED', name: 'SonyLIV', domain: 'sonyliv.com' },
+  { match: /zee5|\bzee\b/i, mark: 'Z5', color: '#8B5CF6', name: 'ZEE5', domain: 'zee5.com' },
+  { match: /bilibili/i, mark: 'Bili', color: '#00A1D6', name: 'Bilibili', domain: 'bilibili.tv' },
+  { match: /apple\s*tv/i, mark: 'TV', color: '#d8dde5', name: 'Apple TV+', domain: 'tv.apple.com' },
+  { match: /max|hbo/i, mark: 'MAX', color: '#B197FC', name: 'Max', domain: 'max.com' },
+  { match: /muse/i, mark: 'M', color: '#FF4D78', name: 'Muse Asia', domain: 'youtube.com' },
+  { match: /aniwatch|hianime|zoro/i, mark: 'Hi', color: '#7c6cff', name: 'HiAnime', domain: 'hianime.to' },
+  { match: /tubi/i, mark: 'T', color: '#F6871F', name: 'Tubi', domain: 'tubitv.com' },
+  { match: /iqiyi/i, mark: 'iQ', color: '#00B837', name: 'iQIYI', domain: 'iq.com' },
 ];
 
-function watchBrand(site: string) {
-  const name = site.trim() || 'Watch';
-  const match = WATCH_BRANDS.find((brand) => brand.match.test(name));
-  if (match) return { ...match, name };
-  return { mark: name.charAt(0).toUpperCase() || '▶', color: '', name };
+function watchBrand(site: string, url?: string) {
+  const rawName = site.trim() || 'Watch';
+  const match = WATCH_BRANDS.find((brand) => brand.match.test(rawName));
+  let domain = match?.domain;
+  if (!domain && url) {
+    try { domain = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+  }
+  const logoUri = domain
+    ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`
+    : undefined;
+  if (match) return { mark: match.mark, color: match.color, name: match.name || rawName, logoUri };
+  const mark = rawName.replace(/[^a-z0-9 ]/gi, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'W';
+  return { mark, color: '', name: rawName, logoUri };
+}
+
+function WatchLogo({ logoUri, mark, tint }: { logoUri?: string; mark: string; tint: string }) {
+  const [failed, setFailed] = useState(false);
+  if (logoUri && !failed) {
+    return (
+      <Image
+        source={{ uri: logoUri }}
+        style={styles.watchLogoImg}
+        resizeMode="contain"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <Text style={[styles.watchIconText, { color: tint, fontSize: mark.length > 2 ? 9 : mark.length > 1 ? 11 : 15 }]}>
+      {mark}
+    </Text>
+  );
 }
 
 function dateLabel(value?: AnimeDate | null): string {
@@ -154,41 +192,9 @@ function Section({
   accessory?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const sweep = useRef(new Animated.Value(0)).current;
-  const reducedMotion = useReducedMotion();
-
-  useEffect(() => {
-    if (reducedMotion) {
-      sweep.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.timing(sweep, {
-        toValue: 1,
-        duration: 3200,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [reducedMotion, sweep]);
-
-  const translateX = sweep.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-SCREEN_WIDTH, SCREEN_WIDTH],
-  });
-
   return (
     <FadeInView delay={delay} style={styles.section}>
-      <Animated.View style={[styles.sectionPanel, { borderColor: alpha(accent, 0.22) }]}>
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.sectionSweep,
-            { backgroundColor: alpha(accent, 0.08), transform: [{ translateX }] },
-          ]}
-        />
+      <NeonSurface tint={accent} style={[styles.sectionPanel, { borderColor: alpha(accent, 0.22) }]}>
         <View pointerEvents="none" style={[styles.sectionHairline, { backgroundColor: alpha(accent, 0.5) }]} />
         <View style={styles.sectionPanelInner}>
           <View style={styles.sectionHeaderRow}>
@@ -200,7 +206,7 @@ function Section({
           </View>
           <View style={styles.sectionBody}>{children}</View>
         </View>
-      </Animated.View>
+      </NeonSurface>
     </FadeInView>
   );
 }
@@ -227,8 +233,8 @@ function GlowFrame({
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 1400, useNativeDriver: false }),
-        Animated.timing(pulse, { toValue: 0, duration: 1400, useNativeDriver: false }),
+        Animated.timing(pulse, { toValue: 1, duration: 1400, useNativeDriver: true, isInteraction: false }),
+        Animated.timing(pulse, { toValue: 0, duration: 1400, useNativeDriver: true, isInteraction: false }),
       ])
     );
     loop.start();
@@ -241,12 +247,24 @@ function GlowFrame({
         style,
         {
           shadowColor: color,
-          shadowOpacity: active ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.12, 0.5] }) : 0,
+          shadowOpacity: active ? 0.18 : 0,
           shadowRadius: 14,
           elevation: active ? 8 : 0,
         },
       ]}
     >
+      {/* Glow breathes through a native-driven overlay instead of a JS shadow. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFillObject,
+          {
+            backgroundColor: color,
+            borderRadius: 18,
+            opacity: active ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.04, 0.15] }) : 0,
+          },
+        ]}
+      />
       {children}
     </Animated.View>
   );
@@ -413,6 +431,34 @@ export default function AnimeDetailScreen() {
   const id: number = route.params?.id;
   const { data: anime, loading, error, refetch } = useAnime(id);
   const reducedMotion = useReducedMotion();
+
+  // Scroll-linked hero: the banner drifts slower than the page and the badge
+  // row fades as you read, so the top of the screen feels alive without any
+  // looping animation competing with the copy.
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollY.value = event.contentOffset.y;
+    },
+  });
+  const heroImageStyle = useAnimatedStyle(() => {
+    const y = Math.max(0, scrollY.value);
+    return {
+      transform: [
+        { translateY: reducedMotion ? 0 : interpolate(y, [0, 280], [0, 96], Extrapolation.CLAMP) },
+        {
+          scale: reducedMotion
+            ? 1.05
+            : interpolate(y, [-140, 0, 320], [1.14, 1.05, 1], Extrapolation.CLAMP),
+        },
+      ],
+    };
+  });
+  const heroBadgeStyle = useAnimatedStyle(() => ({
+    opacity: reducedMotion
+      ? 1
+      : interpolate(scrollY.value, [0, 150], [1, 0], Extrapolation.CLAMP),
+  }));
 
   const [loggedIn, setLoggedIn] = useState(false);
   const [entry, setEntry] = useState<WatchlistItem | null>(null);
@@ -847,26 +893,44 @@ export default function AnimeDetailScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <AmbientGlow tint={anime.coverImage?.color || primaryAccent} tintAlt={primaryAccent} intensity={0.8} />
-      <ScrollView
+      <Reanimated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={{ paddingBottom: tabBarHeight + 16 }}
         showsVerticalScrollIndicator={false}
       >
-      <FadeInView style={styles.hero} delay={0} offset={8}>
-        <SafeImage
-          uri={anime.bannerImage || poster}
-          fallbackLabel={title}
-          style={styles.heroImage}
-          blurRadius={anime.bannerImage ? undefined : 2}
-          accessibilityLabel={title}
-        />
-        <View style={styles.heroOverlay} />
-        <View
-          pointerEvents="none"
-          style={[
-            styles.heroNeon,
-            { backgroundColor: alpha(anime.coverImage?.color || primaryAccent, 0.2) },
-          ]}
-        />
+      <FadeInView delay={0} offset={8}>
+        <View style={styles.hero}>
+          <Reanimated.View style={[StyleSheet.absoluteFill, heroImageStyle]}>
+            <SafeImage
+              uri={anime.bannerImage || poster}
+              fallbackLabel={title}
+              style={styles.heroImage}
+              accessibilityLabel={title}
+            />
+          </Reanimated.View>
+          <PosterShade tint="#140C20" opacity={0.96} start={0.16} />
+          <View
+            pointerEvents="none"
+            style={[styles.heroEdge, { backgroundColor: alpha(anime.coverImage?.color || primaryAccent, 0.5) }]}
+          />
+          <Reanimated.View style={[styles.heroBadgeRow, heroBadgeStyle]}>
+            <View style={styles.heroEyebrowPill}>
+              <View style={[styles.heroDot, { backgroundColor: anime.coverImage?.color || primaryAccent }]} />
+              <Text style={styles.heroEyebrow}>
+                {(anime.format || 'ANIME').toUpperCase()}
+                {anime.seasonYear ? ` · ${anime.seasonYear}` : ''}
+              </Text>
+            </View>
+            {score > 0 ? (
+              <View style={[styles.heroScorePill, { borderColor: alpha(getScoreColor(score), 0.65) }]}>
+                <Text style={[styles.heroScoreText, { color: getScoreColor(score) }]}>
+                  ★ {(score / 10).toFixed(1)}
+                </Text>
+              </View>
+            ) : null}
+          </Reanimated.View>
+        </View>
       </FadeInView>
 
       <FadeInView style={styles.headerCard} delay={70} offset={10}>
@@ -876,7 +940,12 @@ export default function AnimeDetailScreen() {
           style={styles.poster}
           accessibilityLabel={title}
         />
-        <View style={styles.headerInfo}>
+        <GlassPanel
+          tint={primaryAccent}
+          depth={2}
+          shimmer={!reducedMotion}
+          style={styles.headerInfo}
+        >
           <Text style={styles.title}>{title}</Text>
           <View style={styles.metaRow}>
             {anime.format ? <Text style={styles.metaChip}>{anime.format}</Text> : null}
@@ -888,7 +957,16 @@ export default function AnimeDetailScreen() {
           </View>
           <View style={styles.scoreRow}>
             <View style={[styles.scoreBadge, { backgroundColor: getScoreColor(score) }]}>
-              <Text style={styles.scoreBadgeText}>★ {formatScore(score)}</Text>
+              {score > 0 ? (
+                <CountUp
+                  value={score / 10}
+                  decimals={1}
+                  prefix="★ "
+                  style={styles.scoreBadgeText}
+                />
+              ) : (
+                <Text style={styles.scoreBadgeText}>★ --</Text>
+              )}
             </View>
             {anime.popularity ? (
               <Text style={styles.popularity}>{anime.popularity.toLocaleString()} members</Text>
@@ -907,7 +985,7 @@ export default function AnimeDetailScreen() {
               })}
             </Text>
           ) : null}
-        </View>
+        </GlassPanel>
       </FadeInView>
 
       <FadeInView style={styles.shareRow} delay={120} offset={8}>
@@ -946,7 +1024,11 @@ export default function AnimeDetailScreen() {
             </View>
           ) : null}
           <View style={styles.statTile}>
-            <Text style={styles.statValue}>{formatScore(score)}</Text>
+            {score > 0 ? (
+              <CountUp value={score / 10} decimals={1} style={styles.statValue} />
+            ) : (
+              <Text style={styles.statValue}>--</Text>
+            )}
             <Text style={styles.statLabel}>Mean score</Text>
           </View>
           <View style={styles.statTile}>
@@ -994,12 +1076,12 @@ export default function AnimeDetailScreen() {
         {watchLinks.length > 0 ? (
           <View style={styles.watchWrap}>
             {watchLinks.map((link) => {
-              const brand = watchBrand(link.site);
+              const brand = watchBrand(link.site, link.url);
               const tint = brand.color || primaryAccent;
               return (
                 <PressableScale
                   key={link.url}
-                  style={styles.watchCard}
+                  style={[styles.watchCard, { borderColor: alpha(tint, 0.22), backgroundColor: alpha(tint, 0.06) }]}
                   onPress={() => void openWatchLink(link.url)}
                   accessibilityLabel={`Open ${brand.name}`}
                 >
@@ -1007,29 +1089,21 @@ export default function AnimeDetailScreen() {
                     style={[
                       styles.watchIcon,
                       {
-                        backgroundColor: alpha(tint, 0.16),
-                        borderColor: alpha(tint, 0.5),
+                        backgroundColor: alpha(tint, 0.14),
+                        borderColor: alpha(tint, 0.35),
                         shadowColor: tint,
                       },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.watchIconText,
-                        {
-                          color: tint,
-                          fontSize: brand.mark.length > 2 ? 9 : brand.mark.length > 1 ? 11 : 15,
-                        },
-                      ]}
-                    >
-                      {brand.mark}
-                    </Text>
+                    <WatchLogo logoUri={brand.logoUri} mark={brand.mark} tint={tint} />
                   </View>
                   <View style={styles.guideCopy}>
                     <Text style={styles.guideTitle}>{brand.name}</Text>
                     <Text style={styles.guideSub}>Opens the official platform on tap</Text>
                   </View>
-                  <Text style={[styles.guideCta, { color: tint }]}>↗</Text>
+                  <View style={[styles.watchArrow, { backgroundColor: alpha(tint, 0.14) }]}>
+                    <Text style={[styles.guideCta, { color: tint }]}>↗</Text>
+                  </View>
                 </PressableScale>
               );
             })}
@@ -1101,26 +1175,13 @@ export default function AnimeDetailScreen() {
                   </PressableScale>
                 </View>
 
-                <Text style={styles.ratingLabel}>
-                  Your rating{entry.score ? ` · ${entry.score}/10` : ''}
-                </Text>
-                <View style={styles.ratingRow}>
-                  {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
-                    const active = entry.score === n;
-                    return (
-                      <PressableScale
-                        key={n}
-                        style={[styles.ratingDot, active && styles.ratingDotActive, active && { backgroundColor: primaryAccent }]}
-                        onPress={() => rate(n)}
-                        disabled={listBusy}
-                      >
-                        <Text style={[styles.ratingDotText, active && styles.ratingDotTextActive]}>
-                          {n}
-                        </Text>
-                      </PressableScale>
-                    );
-                  })}
-                </View>
+                <RatingSelector
+                  value={entry.score || 0}
+                  onChange={rate}
+                  tint={primaryAccent}
+                  disabled={listBusy}
+                  label="Your rating"
+                />
               </View>
             ) : (
               <Text style={styles.mutedText}>
@@ -1488,23 +1549,12 @@ export default function AnimeDetailScreen() {
       <Section title="Reviews" accent={primaryAccent} delay={760}>
         {loggedIn ? (
           <View style={styles.reviewForm}>
-            <Text style={styles.ratingLabel}>Rate {reviewRating}/10</Text>
-            <View style={styles.ratingRow}>
-              {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
-                const active = reviewRating === n;
-                return (
-                  <PressableScale
-                    key={n}
-                    style={[styles.ratingDot, active && styles.ratingDotActive, active && { backgroundColor: primaryAccent }]}
-                    onPress={() => setReviewRating(n)}
-                  >
-                    <Text style={[styles.ratingDotText, active && styles.ratingDotTextActive]}>
-                      {n}
-                    </Text>
-                  </PressableScale>
-                );
-              })}
-            </View>
+            <RatingSelector
+              value={reviewRating}
+              onChange={setReviewRating}
+              tint={primaryAccent}
+              label="Rate this anime"
+            />
             <TextInput
               style={styles.reviewInput}
               placeholder="Share your thoughts (optional)"
@@ -1521,7 +1571,7 @@ export default function AnimeDetailScreen() {
               disabled={submittingReview}
             >
               {submittingReview ? (
-                <ActivityIndicator color="#0a0a0f" />
+                <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.reviewButtonText}>Post Review</Text>
               )}
@@ -1581,7 +1631,7 @@ export default function AnimeDetailScreen() {
       {/* Adsterra Sponsored Ad — at the bottom of the detail page. */}
       <AdBanner size="medium" placement="detail-inline" />
 
-      </ScrollView>
+      </Reanimated.ScrollView>
 
       {trailerVisible && trailerEmbedUrl ? (
         <Modal
@@ -1603,23 +1653,40 @@ export default function AnimeDetailScreen() {
             </View>
             <View style={styles.modalPlayer}>
               <WebView
-                source={{ html: trailerHtml, baseUrl: 'https://www.youtube.com/' }}
+                source={{ uri: trailerEmbedUrl, headers: { Referer: 'https://www.youtube-nocookie.com/' } }}
                 style={styles.modalWebView}
                 javaScriptEnabled
                 domStorageEnabled
                 allowsInlineMediaPlayback
                 allowsFullscreenVideo
-                mediaPlaybackRequiresUserAction={false}
-                mixedContentMode="always"
+                mediaPlaybackRequiresUserAction={true}
+                mixedContentMode="compatibility"
                 androidLayerType="hardware"
                 startInLoadingState
+                originWhitelist={['*']}
+                allowsProtectedMedia
+                setSupportMultipleWindows={false}
                 renderLoading={() => (
                   <View style={styles.modalLoading}>
                     <ActivityIndicator color={primaryAccent} />
+                    <Text style={{ color: '#fff', marginTop: 10, fontSize: 12 }}>Loading trailer…</Text>
                   </View>
                 )}
-                userAgent="Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+                onShouldStartLoadWithRequest={(req) => {
+                  // Keep playback inside the player; block accidental external nav.
+                  const u = (req.url || '').toLowerCase();
+                  if (u.startsWith('https://www.youtube-nocookie.com') || u.startsWith('https://www.youtube.com/embed') || u.startsWith('https://m.youtube.com') || u.startsWith('about:blank') || u.startsWith('blob:')) return true;
+                  if (u.includes('youtube.com/watch') || u.includes('youtu.be/')) return false;
+                  return true;
+                }}
+                userAgent="Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
               />
+              <TouchableOpacity
+                style={{ paddingVertical: 10, alignItems: 'center' }}
+                onPress={() => trailerId && Linking.openURL(`https://www.youtube.com/watch?v=${trailerId}`)}
+              >
+                <Text style={{ color: primaryAccent, fontWeight: '700', fontSize: 12 }}>Open on YouTube</Text>
+              </TouchableOpacity>
             </View>
           </View>
         </Modal>
@@ -1634,35 +1701,78 @@ const styles = themed(() => ({
     backgroundColor: colors.background,
   },
   hero: {
-    height: 220,
-    width: SCREEN_WIDTH,
+    height: 264,
+    width: '100%',
+    overflow: 'hidden',
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
+    backgroundColor: colors.surfaceLight,
   },
   heroImage: {
     width: '100%',
     height: '100%',
     backgroundColor: colors.surface,
   },
-  heroOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10,10,15,0.35)',
-  },
-  heroNeon: {
+  heroEdge: {
     position: 'absolute',
-    bottom: -70,
-    left: -50,
-    width: 240,
-    height: 180,
-    borderRadius: 120,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2,
+    opacity: 0.55,
+  },
+  heroBadgeRow: {
+    position: 'absolute',
+    top: spacing.md,
+    left: spacing.md,
+    right: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heroEyebrowPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: 'rgba(16,10,24,0.5)',
+  },
+  heroDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  heroEyebrow: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  heroScorePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    backgroundColor: 'rgba(16,10,24,0.5)',
+  },
+  heroScoreText: {
+    fontSize: 11,
+    fontWeight: '900',
   },
   headerCard: {
     flexDirection: 'row',
-    marginTop: -70,
+    alignItems: 'flex-end',
+    marginTop: -54,
     paddingHorizontal: spacing.md,
   },
   poster: {
-    width: 110,
-    height: 158,
-    borderRadius: borderRadius.md,
+    width: 104,
+    height: 150,
+    borderRadius: borderRadius.lg,
     backgroundColor: colors.surfaceLight,
     borderWidth: 2,
     borderColor: colors.background,
@@ -1678,7 +1788,8 @@ const styles = themed(() => ({
   headerInfo: {
     flex: 1,
     marginLeft: spacing.md,
-    paddingTop: 78,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
   },
   title: {
     color: colors.text,
@@ -1714,7 +1825,7 @@ const styles = themed(() => ({
     borderRadius: borderRadius.sm,
   },
   scoreBadgeText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontSize: fontSize.xs,
     fontWeight: '800',
   },
@@ -1748,14 +1859,14 @@ const styles = themed(() => ({
     marginTop: spacing.lg,
   },
   sectionPanel: {
-    borderRadius: borderRadius.lg,
+    borderRadius: 20,
     borderWidth: 1,
-    backgroundColor: alpha(colors.surface, 0.62),
+    backgroundColor: alpha(colors.surface, 0.72),
     overflow: 'hidden',
-    shadowColor: colors.text,
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 2,
   },
   sectionPanelInner: {
     paddingHorizontal: spacing.md,
@@ -1763,14 +1874,6 @@ const styles = themed(() => ({
     zIndex: 2,
   },
   sectionBody: { flexShrink: 1 },
-  sectionSweep: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 110,
-    zIndex: 0,
-    transform: [{ translateX: -SCREEN_WIDTH }],
-  },
   sectionHairline: {
     position: 'absolute',
     top: 0,
@@ -1865,7 +1968,7 @@ const styles = themed(() => ({
   },
   staffRole: {
     color: colors.textDim,
-    fontSize: 9,
+    fontSize: 12,
     marginTop: 2,
     textAlign: 'center',
   },
@@ -1908,7 +2011,7 @@ const styles = themed(() => ({
     fontWeight: '600',
   },
   statusChipTextActive: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
   },
   trackerCard: {
@@ -1970,7 +2073,7 @@ const styles = themed(() => ({
     fontWeight: '800',
   },
   progressButtonTextPrimary: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
   },
   ratingLabel: {
     color: colors.textMuted,
@@ -1997,11 +2100,11 @@ const styles = themed(() => ({
   },
   ratingDotText: {
     color: colors.textMuted,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   ratingDotTextActive: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
   },
   actionGrid: {
@@ -2025,7 +2128,7 @@ const styles = themed(() => ({
   },
   actionLabel: {
     color: colors.textMuted,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '600',
   },
   trailerCard: {
@@ -2061,7 +2164,7 @@ const styles = themed(() => ({
   },
   trailerSub: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 2,
   },
   trailerArrow: {
@@ -2087,7 +2190,7 @@ const styles = themed(() => ({
   },
   guideSub: {
     color: colors.textMuted,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 3,
     lineHeight: 15,
   },
@@ -2131,12 +2234,12 @@ const styles = themed(() => ({
   },
   charRole: {
     color: colors.primary,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 1,
   },
   charVa: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 1,
   },
   reviewForm: {
@@ -2166,7 +2269,7 @@ const styles = themed(() => ({
     marginTop: spacing.sm,
   },
   reviewButtonText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontSize: fontSize.sm,
     fontWeight: '800',
   },
@@ -2200,7 +2303,7 @@ const styles = themed(() => ({
   },
   reviewTime: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: spacing.xs,
   },
   recScroll: {
@@ -2248,7 +2351,7 @@ const styles = themed(() => ({
   },
   statLabel: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 0.4,
     marginTop: 2,
   },
@@ -2261,7 +2364,7 @@ const styles = themed(() => ({
     borderLeftWidth: 3,
   },
   synopsisEyebrow: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '900',
     letterSpacing: 1.2,
     marginBottom: spacing.xs,
@@ -2282,7 +2385,7 @@ const styles = themed(() => ({
   },
   detailLabel: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     letterSpacing: 0.3,
   },
   detailValue: {
@@ -2298,7 +2401,7 @@ const styles = themed(() => ({
   },
   studioMark: {
     color: colors.secondary,
-    fontSize: 9,
+    fontSize: 12,
   },
   tagChip: {
     backgroundColor: 'rgba(255,255,255,0.04)',
@@ -2314,10 +2417,10 @@ const styles = themed(() => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 0.5,
+    padding: spacing.md,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
     borderColor: colors.border,
   },
   watchIcon: {
@@ -2334,6 +2437,18 @@ const styles = themed(() => ({
   watchIconText: {
     fontSize: 15,
     fontWeight: '800',
+  },
+  watchLogoImg: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+  },
+  watchArrow: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dubWrap: {
     flexDirection: 'row',
@@ -2385,7 +2500,7 @@ const styles = themed(() => ({
     width: 72,
     textAlign: 'right',
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
   },
   mediaScroll: {
     gap: spacing.md,
@@ -2420,8 +2535,8 @@ const styles = themed(() => ({
     borderRadius: borderRadius.sm,
   },
   mediaScoreText: {
-    color: '#0a0a0f',
-    fontSize: 10,
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '900',
   },
   mediaRankBadge: {
@@ -2433,8 +2548,8 @@ const styles = themed(() => ({
     borderRadius: borderRadius.sm,
   },
   mediaRankText: {
-    color: '#0a0a0f',
-    fontSize: 9,
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '900',
   },
   mediaName: {
@@ -2446,7 +2561,7 @@ const styles = themed(() => ({
   },
   mediaMeta: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 2,
   },
   personScroll: {
@@ -2473,8 +2588,8 @@ const styles = themed(() => ({
     borderRadius: borderRadius.full,
   },
   personBadgeText: {
-    color: '#0a0a0f',
-    fontSize: 9,
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '900',
   },
   personName: {
@@ -2487,7 +2602,7 @@ const styles = themed(() => ({
   },
   personSubtitle: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 2,
     textAlign: 'center',
     lineHeight: 14,
@@ -2523,7 +2638,7 @@ const styles = themed(() => ({
   vaLabel: {
     flex: 1,
     color: colors.textMuted,
-    fontSize: 10,
+    fontSize: 12,
   },
   charNameV2: {
     color: colors.text,
@@ -2534,7 +2649,7 @@ const styles = themed(() => ({
   },
   charRoleV2: {
     color: colors.primary,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 2,
   },
   reviewPostButton: {

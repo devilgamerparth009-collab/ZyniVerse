@@ -32,13 +32,13 @@ export interface MobileRelease {
   minSupportedVersionCode: number;
 }
 
-/** Version baked into the 1.6.0 source tree. */
-const TARGET_VERSION_NAME = "1.6.0";
-const TARGET_VERSION_CODE = 160000;
+/** Version baked into the 1.6.1 source tree. */
+const TARGET_VERSION_NAME = "1.6.6";
+const TARGET_VERSION_CODE = 160600;
 
 /** Last verified, publicly downloadable release. */
-const STABLE_VERSION_NAME = "1.6.0";
-const STABLE_VERSION_CODE = 160000;
+const STABLE_VERSION_NAME = "1.6.6";
+const STABLE_VERSION_CODE = 160600;
 
 /**
  * Verified metadata for builds we have actually published. Keeping it keyed by
@@ -46,6 +46,14 @@ const STABLE_VERSION_CODE = 160000;
  * can never make the app check a new APK against an old hash/size.
  */
 const PUBLISHED_BUILDS: Record<string, { sha256: string; sizeBytes: number }> = {
+  "1.6.6": {
+    sha256: "fe0b7190248176874586e37eae19e840b8243d460eae9e450ddcb0b444bad7d6",
+    sizeBytes: 45181937,
+  },
+  "1.6.1": {
+    sha256: "3c26558ee95510155b420d1215cf841664c20539655d5417969b75b6353cdd51",
+    sizeBytes: 44964917,
+  },
   "1.5.5": {
     sha256: "9bdff38505513d8173cced22e3cc83c7bc5f32ce163aed57cf7ceb596b446026",
     sizeBytes: 42686001,
@@ -107,7 +115,7 @@ function websiteAsset(versionName: string): string {
 }
 
 /**
- * 1.6.0 is the verified stable build in GitHub Releases. A future source bump
+ * 1.6.1 is the verified stable build in GitHub Releases. A future source bump
  * alone must never hand out a URL that 404s: without a matching hash/size entry
  * the default stays here until all three env overrides are supplied together.
  */
@@ -127,11 +135,11 @@ const versionCode = targetReady
 const published = PUBLISHED_BUILDS[versionName];
 
 const TARGET_NOTES = [
-  "Refreshed Dub Hub artwork and safer title matching so more anime open correctly.",
-  "Added a full filler-guide library with search and title lookup.",
-  "Added Feed, Tracker, Communities, Chat and Vibe screens for your anime life.",
-  "Hot takes, tracked titles, clubs and chats stay saved on this device and work offline.",
-  "Your existing saved data and preferences are preserved when you update.",
+  "News opens natively (no broken webview) with auto-refresh updates.",
+  "Fixed crashes (Box Office upcoming, Social Spotlight/Reels, Discover grids) and improved poster/logo loading.",
+  "Filler guides now show anime posters; Discover adds Trending/Popular/Isekai/Romance sections and smoother Random Picker.",
+  "Arena now includes Character + Anime/Voice-artist battle options; Forum has quick Post/Feed/Spotlight actions.",
+  "Watch party, channel image upload, DM retry UX, and overall UI polish improvements.",
 ];
 
 export const MOBILE_RELEASE: MobileRelease = {
@@ -146,6 +154,6 @@ export const MOBILE_RELEASE: MobileRelease = {
   ).map((line) => line.trim()).filter(Boolean),
   mandatory: process.env.MOBILE_RELEASE_MANDATORY === "true",
   rollback: process.env.MOBILE_RELEASE_ROLLBACK === "true",
-  publishedAt: process.env.MOBILE_RELEASE_PUBLISHED_AT || "2026-11-24T19:00:00.000Z",
+  publishedAt: process.env.MOBILE_RELEASE_PUBLISHED_AT || "2026-11-30T03:38:36.117Z",
   minSupportedVersionCode: envNumber(process.env.MOBILE_MIN_SUPPORTED_VERSION_CODE) || 130000,
 };

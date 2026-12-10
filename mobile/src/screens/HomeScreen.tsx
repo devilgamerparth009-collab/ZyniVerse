@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
+  Animated,
+  Easing,
   View,
   Text,
   ScrollView,
   RefreshControl,
   TouchableOpacity,
-  ImageBackground,
   StyleSheet,
   useWindowDimensions,
 } from 'react-native';
@@ -14,11 +15,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTabBarMetrics } from '../hooks/useTabBarHeight';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
-import { alpha, neon, radius, space, lift } from '../theme/cinematic';
+import { alpha, neon, panel, radius, space, lift } from '../theme/cinematic';
 import { api, getCurrentUser } from '../services/api';
+import { getScreenCache } from '../utils/screenCache';
+import { useCachedLoader } from '../hooks/useCachedLoader';
+import { useSocialAuth } from '../hooks/useSocialAuth';
 import { checkForUpdate, getReadyUpdate, type UpdateRelease } from '../services/updater';
 import { Anime, AnimeOfTheDay, User, WatchlistItem } from '../types';
-import { animePoster, animeTitle, LIST_STATUS_LABEL } from '../utils/helpers';
+import { animePoster, animeTitle, LIST_STATUS_LABEL, formatScore } from '../utils/helpers';
 import ShowcaseRail from '../components/ShowcaseRail';
 import ErrorView from '../components/ErrorView';
 import FadeInView from '../components/FadeInView';
@@ -29,10 +33,14 @@ import Snowfall from '../components/Snowfall';
 import ChristmasBanner from '../components/ChristmasBanner';
 import LaunchGlow from '../components/LaunchGlow';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import PosterShade from '../components/cinematic/PosterShade';
 import NeonSurface from '../components/cinematic/NeonSurface';
+import GlassPanel from '../components/cinematic/GlassPanel';
+import InkHalo from '../components/cinematic/InkHalo';
 import SectionHeading from '../components/cinematic/SectionHeading';
-import NeonButton from '../components/cinematic/NeonButton';
 import { useTheme } from '../hooks/useTheme';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useGuest } from '../hooks/useGuest';
 
 type Shortcut = {
   icon: keyof typeof Ionicons.glyphMap;
@@ -43,6 +51,20 @@ type Shortcut = {
   params?: Record<string, string>;
 };
 
+const HOME_CACHE_TTL = 3 * 60_000;
+
+type HomeBundle = {
+  trending: Anime[];
+  popular: Anime[];
+  seasonal: Anime[];
+  topRated: Anime[];
+  upcoming: Anime[];
+  continueWatching: { entry: WatchlistItem; anime: Anime }[];
+  aotd: AnimeOfTheDay | null;
+  user: User | null;
+  unread: number;
+};
+
 /** Social moments come first — the app should feel alive on open. */
 const SOCIAL_ITEMS: Shortcut[] = [
   { icon: 'sparkles', title: 'Stories', sub: 'Daily moments', route: 'Stories', tint: neon.magenta },
@@ -50,11 +72,28 @@ const SOCIAL_ITEMS: Shortcut[] = [
   { icon: 'newspaper', title: 'Feed', sub: 'Hot takes', route: 'Feed', tint: neon.violet },
 ];
 
-/** Kept reachable, but no longer a row of generic dashboard cards. */
-const EXPLORE_ITEMS: Shortcut[] = [
-  { icon: 'bookmark', title: 'Tracker', sub: 'Watchlist', route: 'Tracker', tint: neon.cyan },
-  { icon: 'apps', title: 'All Features', sub: 'Everything', route: 'AllFeatures', tint: neon.indigo },
-  { icon: 'cloud-download', title: 'Import', sub: 'Bring your list', route: 'ImportList', tint: neon.green },
+/**
+ * The three things a new user should understand first. These are plain-language
+ * answers to "what is this app for?" and they sit above the long feeds.
+ */
+const START_ITEMS: Shortcut[] = [
+  { icon: 'compass', title: 'Discover anime', sub: 'Trending, seasonal & top picks', route: 'Search', tint: neon.cyan },
+  { icon: 'bookmark', title: 'Track your list', sub: 'Watchlist, ratings & progress', route: 'Tracker', tint: neon.violet },
+  { icon: 'chatbubbles', title: 'Join the fandom', sub: 'Forum, clubs, polls & events', route: 'Forum', tint: neon.magenta },
+];
+
+const VALUE_ITEMS = [
+  { icon: 'sparkles' as const, title: 'Find', sub: 'your next anime', tint: neon.cyan },
+  { icon: 'checkmark-done' as const, title: 'Track', sub: 'every episode', tint: neon.violet },
+  { icon: 'people' as const, title: 'Belong', sub: 'to the fandom', tint: neon.magenta },
+];
+
+/** Anitally-style organised discovery — one tap to the new native hubs. */
+const SPOTLIGHT_ITEMS: Shortcut[] = [
+  { icon: 'sparkles', title: 'Spotlight', sub: 'Airing, dubs, news', route: 'Spotlight', tint: neon.violet },
+  { icon: 'chatbubbles', title: 'Social Hub', sub: 'Posts · Reels · Text', route: 'SocialSpotlight', tint: neon.magenta },
+  { icon: 'film', title: 'Box Office', sub: 'India + worldwide', route: 'MovieBoxOffice', tint: neon.amber },
+  { icon: 'calendar', title: 'Comic Con', sub: 'Real anime events', route: 'Conventions', tint: neon.blue },
 ];
 
 type HomeCategory = 'forYou' | 'anime' | 'dub' | 'community' | 'tools';
@@ -76,25 +115,21 @@ const CATEGORY_ITEMS: {
 const DUB_SHORTCUTS: Shortcut[] = [
   { icon: 'mic', title: 'Dub Hub', sub: 'Hindi · Tamil · Telugu', route: 'HindiDub', tint: neon.amber },
   { icon: 'calendar', title: 'Dub Schedule', sub: 'Announced drops', route: 'DailyDubSchedule', tint: neon.cyan },
-  { icon: 'radio', title: 'Live Dubs', sub: 'Now streaming', route: 'LiveDubs', tint: neon.magenta },
-  { icon: 'tv', title: 'TV Guide', sub: 'Verified airings', route: 'TVGuide', tint: neon.blue },
+  { icon: 'radio', title: 'Latest Dubs', sub: 'Recent updates', route: 'LiveDubs', tint: neon.magenta },
+  { icon: 'tv', title: 'TV Schedule', sub: 'Verified airings', route: 'TVGuide', tint: neon.blue },
 ];
 
 const COMMUNITY_SHORTCUTS: Shortcut[] = [
-  { icon: 'newspaper', title: 'Feed', sub: 'Hot takes', route: 'Feed', tint: neon.violet },
-  { icon: 'chatbubbles', title: 'Forum', sub: 'Long discussions', route: 'Forum', tint: neon.cyan },
-  { icon: 'megaphone', title: 'Broadcast', sub: 'Creator updates', route: 'Channels', tint: neon.amber },
-  { icon: 'sparkles', title: 'Stories', sub: 'Daily moments', route: 'Stories', tint: neon.magenta },
-  { icon: 'people', title: 'Communities', sub: 'Find your crew', route: 'CommunityHub', tint: neon.indigo },
-  { icon: 'videocam', title: 'Watch Party', sub: 'Together, live', route: 'WatchParty', tint: neon.green },
+  { icon: 'chatbubbles', title: 'Forum', sub: 'Discussions & fandom', route: 'Forum', tint: neon.cyan },
+  { icon: 'people', title: 'Clubs', sub: 'Fan communities', route: 'Clubs', tint: neon.indigo },
+  { icon: 'videocam', title: 'Watch Party', sub: 'Watch together', route: 'WatchParty', tint: neon.green },
+  { icon: 'newspaper', title: 'Feed', sub: 'Hot takes & posts', route: 'Feed', tint: neon.violet },
 ];
 
 const TOOL_SHORTCUTS: Shortcut[] = [
-  { icon: 'bookmark', title: 'My Tracker', sub: 'Episode progress', route: 'Tracker', tint: neon.cyan },
-  { icon: 'cloud-download', title: 'Import List', sub: 'AniList / MAL', route: 'ImportList', tint: neon.green },
-  { icon: 'apps', title: 'All Features', sub: 'Every tool, grouped', route: 'AllFeatures', tint: neon.indigo },
-  { icon: 'search', title: 'Explore', sub: 'Smart search', route: 'Search', tint: neon.blue },
+  { icon: 'apps', title: 'All Features', sub: 'Every tool in one place', route: 'AllFeatures', tint: neon.indigo },
   { icon: 'calendar', title: 'Schedule', sub: 'Airing calendar', route: 'Schedule', tint: neon.amber },
+  { icon: 'cloud-download', title: 'Import List', sub: 'AniList / MAL', route: 'ImportList', tint: neon.green },
   { icon: 'settings', title: 'Settings', sub: 'Theme & preferences', route: 'Settings', tint: neon.magenta },
 ];
 
@@ -117,27 +152,108 @@ function ShortcutGrid({
     <View style={styles.section}>
       <SectionHeading eyebrow={eyebrow} title={title} tint={accent} />
       <View style={styles.shortcutGrid}>
-        {items.map((item) => (
-          <PressableScale
+        {items.map((item, index) => (
+          <FadeInView
             key={item.title}
-            onPress={() => onPress(item)}
-            accessibilityLabel={`Open ${item.title}`}
+            delay={Math.min(index, 6) * 45}
+            duration={380}
+            offset={10}
             style={styles.shortcutTile}
           >
-            <NeonSurface tint={item.tint} style={styles.shortcutSurface}>
-              <View style={[styles.shortcutIcon, { backgroundColor: alpha(item.tint, 0.16) }]}>
-                <Ionicons name={item.icon} size={18} color={item.tint} />
-              </View>
-              <Text style={[styles.shortcutTitle, { color: colors.text }]} numberOfLines={1}>
-                {item.title}
-              </Text>
-              <Text style={[styles.shortcutSub, { color: colors.textDim }]} numberOfLines={2}>
-                {item.sub}
-              </Text>
-            </NeonSurface>
-          </PressableScale>
+            <PressableScale
+              onPress={() => onPress(item)}
+              accessibilityLabel={`Open ${item.title}`}
+            >
+              <NeonSurface tint={item.tint} style={styles.shortcutSurface}>
+                <View style={styles.shortcutTop}>
+                  <View style={[styles.shortcutIcon, { backgroundColor: alpha(item.tint, 0.16) }]}>
+                    <Ionicons name={item.icon} size={18} color={item.tint} />
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={alpha(item.tint, 0.8)} />
+                </View>
+                <Text style={[styles.shortcutTitle, { color: colors.text }]} numberOfLines={1}>
+                  {item.title}
+                </Text>
+                <Text style={[styles.shortcutSub, { color: colors.textDim }]} numberOfLines={2}>
+                  {item.sub}
+                </Text>
+              </NeonSurface>
+            </PressableScale>
+          </FadeInView>
         ))}
       </View>
+    </View>
+  );
+}
+
+/** Compact social rail used by For You and the Fandom lane. */
+function SocialPulse() {
+  const navigation = useNavigation<any>();
+  const { colors } = useTheme();
+  return (
+    <View style={styles.pulseSection}>
+      <View style={styles.pulseHead}>
+        <Text style={[styles.pulseEyebrow, { color: neon.magenta }]}>FROM THE FANDOM</Text>
+        <Text style={[styles.pulseCaption, { color: colors.textDim }]}>Tap a story to step in</Text>
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.pulseRail}
+      >
+        {SOCIAL_ITEMS.map((item) => (
+          <PressableScale
+            key={item.title}
+            onPress={() => navigation.navigate(item.route)}
+            accessibilityLabel={`Open ${item.title}`}
+            style={styles.pulseItem}
+          >
+            <View style={[styles.pulseRing, { borderColor: alpha(item.tint, 0.75) }]}>
+              <View style={[styles.pulseCore, { backgroundColor: alpha(item.tint, 0.2) }]}>
+                <Ionicons name={item.icon} size={20} color={item.tint} />
+              </View>
+            </View>
+            <Text style={[styles.pulseTitle, { color: colors.text }]}>{item.title}</Text>
+            <Text style={[styles.pulseSub, { color: colors.textDim }]} numberOfLines={1}>
+              {item.sub}
+            </Text>
+          </PressableScale>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+/** Secondary hubs kept one tap away without a heavy wall of cards. */
+function HubRail({ onOpen }: { onOpen: (item: Shortcut) => void }) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.section}>
+      <SectionHeading eyebrow="MORE HUBS" title="Beyond the feed" tint={neon.blue} />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.exploreRail}
+      >
+        {SPOTLIGHT_ITEMS.map((item) => (
+          <PressableScale
+            key={item.title}
+            onPress={() => onOpen(item)}
+            accessibilityLabel={`Open ${item.title}`}
+            style={styles.exploreChip}
+          >
+            <View style={[styles.exploreIcon, { backgroundColor: alpha(item.tint, 0.16) }]}>
+              <Ionicons name={item.icon} size={16} color={item.tint} />
+            </View>
+            <View style={styles.exploreCopy}>
+              <Text style={[styles.exploreTitle, { color: colors.text }]}>{item.title}</Text>
+              <Text style={[styles.exploreSub, { color: colors.textMuted }]} numberOfLines={1}>
+                {item.sub}
+              </Text>
+            </View>
+          </PressableScale>
+        ))}
+      </ScrollView>
     </View>
   );
 }
@@ -150,90 +266,128 @@ export default function HomeScreen() {
   const compactHeader = screenWidth < 380;
   const { colors, isLaunch, isChristmas, isLaunchSeason } = useTheme();
   const primaryColor = isLaunch ? neon.cyan : isChristmas ? neon.blue : colors.primary || neon.violet;
+  const reducedMotion = useReducedMotion();
+  const ticker = useRef(new Animated.Value(0)).current;
 
-  const [trending, setTrending] = useState<Anime[]>([]);
-  const [popular, setPopular] = useState<Anime[]>([]);
-  const [seasonal, setSeasonal] = useState<Anime[]>([]);
-  const [topRated, setTopRated] = useState<Anime[]>([]);
-  const [upcoming, setUpcoming] = useState<Anime[]>([]);
-  const [continueWatching, setContinueWatching] = useState<{ entry: WatchlistItem; anime: Anime }[]>([]);
-  const [aotd, setAotd] = useState<AnimeOfTheDay | null>(null);
+  useEffect(() => {
+    if (reducedMotion) {
+      ticker.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(ticker, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(ticker, { toValue: 0, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [reducedMotion, ticker]);
+
+  const { signedIn } = useSocialAuth();
+  const { guest } = useGuest();
+  const homeKey = `home:${signedIn ? 'in' : 'out'}:v1`;
+  const cachedHome = useRef(getScreenCache<HomeBundle>(homeKey, HOME_CACHE_TTL)).current;
+
+  const [trending, setTrending] = useState<Anime[]>(cachedHome?.trending ?? []);
+  const [popular, setPopular] = useState<Anime[]>(cachedHome?.popular ?? []);
+  const [seasonal, setSeasonal] = useState<Anime[]>(cachedHome?.seasonal ?? []);
+  const [topRated, setTopRated] = useState<Anime[]>(cachedHome?.topRated ?? []);
+  const [upcoming, setUpcoming] = useState<Anime[]>(cachedHome?.upcoming ?? []);
+  const [continueWatching, setContinueWatching] = useState<{ entry: WatchlistItem; anime: Anime }[]>(
+    cachedHome?.continueWatching ?? []
+  );
+  const [aotd, setAotd] = useState<AnimeOfTheDay | null>(cachedHome?.aotd ?? null);
 
   const [category, setCategory] = useState<HomeCategory>('forYou');
-  const [user, setUser] = useState<User | null>(null);
-  const [unread, setUnread] = useState(0);
+  const [user, setUser] = useState<User | null>(cachedHome?.user ?? null);
+  const [unread, setUnread] = useState(cachedHome?.unread ?? 0);
+  const displayName = user?.username || guest?.username?.replace(/^Guest\s+/, 'Guest ') || null;
   const [updateRelease, setUpdateRelease] = useState<UpdateRelease | null>(null);
   const [updateReady, setUpdateReady] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedHome);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchData = useCallback(async (isRefresh = false) => {
-    try {
-      setError(null);
-      if (!isRefresh) setLoading(true);
+  const fetchHome = useCallback(async (): Promise<HomeBundle> => {
+    const [trendingRes, popularRes, seasonalRes, topRes, upcomingRes, aotdRes] = await Promise.all([
+      api.trending.get(12).catch(() => [] as Anime[]),
+      api.popular.get(12).catch(() => [] as Anime[]),
+      api.seasonal.get(12).catch(() => [] as Anime[]),
+      api.topRated.get(12).catch(() => [] as Anime[]),
+      api.upcoming.get(1, 12).then((p) => p.media).catch(() => [] as Anime[]),
+      api.fun.animeOfTheDay().catch(() => null),
+    ]);
 
-      const [trendingRes, popularRes, seasonalRes, topRes, upcomingRes, aotdRes] = await Promise.all([
-        api.trending.get(12).catch(() => [] as Anime[]),
-        api.popular.get(12).catch(() => [] as Anime[]),
-        api.seasonal.get(12).catch(() => [] as Anime[]),
-        api.topRated.get(12).catch(() => [] as Anime[]),
-        api.upcoming.get(1, 12).then((p) => p.media).catch(() => [] as Anime[]),
-        api.fun.animeOfTheDay().catch(() => null),
+    const current = await getCurrentUser();
+    let continueWatching: { entry: WatchlistItem; anime: Anime }[] = [];
+    let unread = 0;
+
+    if (current) {
+      const [watchlist, count] = await Promise.all([
+        api.watchlist.get().catch(() => [] as WatchlistItem[]),
+        api.notifications.unreadCount().catch(() => 0),
       ]);
-      setTrending(trendingRes);
-      setPopular(popularRes);
-      setSeasonal(seasonalRes);
-      setTopRated(topRes);
-      setUpcoming(upcomingRes);
-      setAotd(aotdRes);
+      unread = count;
 
-      const current = await getCurrentUser();
-      setUser(current);
-
-      if (current) {
-        const [watchlist, count] = await Promise.all([
-          api.watchlist.get().catch(() => [] as WatchlistItem[]),
-          api.notifications.unreadCount().catch(() => 0),
-        ]);
-        setUnread(count);
-
-        const active = watchlist
-          .filter((w) => w.status === 'CURRENT' || w.status === 'REWATCHING')
-          .slice(0, 10);
-        if (active.length > 0) {
-          const media = await api.batch(active.map((w) => w.mediaId)).catch(() => [] as Anime[]);
-          const byId = new Map(media.map((m) => [m.id, m]));
-          setContinueWatching(
-            active
-              .filter((w) => byId.has(w.mediaId))
-              .map((w) => ({ entry: w, anime: byId.get(w.mediaId)! }))
-          );
-        } else {
-          setContinueWatching([]);
-        }
-      } else {
-        setContinueWatching([]);
-        setUnread(0);
+      const active = watchlist
+        .filter((w) => w.status === 'CURRENT' || w.status === 'REWATCHING')
+        .slice(0, 10);
+      if (active.length > 0) {
+        const media = await api.batch(active.map((w) => w.mediaId)).catch(() => [] as Anime[]);
+        const byId = new Map(media.map((m) => [m.id, m]));
+        continueWatching = active
+          .filter((w) => byId.has(w.mediaId))
+          .map((w) => ({ entry: w, anime: byId.get(w.mediaId)! }));
       }
-    } catch (e: any) {
-      setError(e?.message || 'Could not load home feed');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
     }
+
+    return {
+      trending: trendingRes,
+      popular: popularRes,
+      seasonal: seasonalRes,
+      topRated: topRes,
+      upcoming: upcomingRes,
+      aotd: aotdRes,
+      user: current,
+      unread,
+      continueWatching,
+    };
   }, []);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  const loadHome = useCachedLoader<HomeBundle>(homeKey, fetchHome, HOME_CACHE_TTL);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!loading) fetchData(true);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [loading])
+  const applyHome = useCallback((data: HomeBundle) => {
+    setTrending(data.trending);
+    setPopular(data.popular);
+    setSeasonal(data.seasonal);
+    setTopRated(data.topRated);
+    setUpcoming(data.upcoming);
+    setAotd(data.aotd);
+    setUser(data.user);
+    setUnread(data.unread);
+    setContinueWatching(data.continueWatching);
+    setError(null);
+  }, []);
+
+  const runHomeLoad = useCallback(
+    async (force = false) => {
+      try {
+        const { data } = await loadHome(force);
+        applyHome(data);
+      } catch (e: any) {
+        setError(e?.message || 'Could not load home feed');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [applyHome, loadHome]
   );
+
+  // A focus event also fires on first mount, so there is no separate mount fetch.
+  // When the in-memory snapshot is fresh, loadHome returns it without network.
+  useFocusEffect(useCallback(() => { void runHomeLoad(); }, [runHomeLoad]));
 
   useFocusEffect(
     useCallback(() => {
@@ -262,7 +416,7 @@ export default function HomeScreen() {
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchData(true);
+    void runHomeLoad(true);
   };
 
   const openBrowse = (mode: string, title: string) =>
@@ -272,9 +426,10 @@ export default function HomeScreen() {
 
   const featured = trending[0];
   const heroAccent = featured?.coverImage?.color || primaryColor;
+  const tickerX = ticker.interpolate({ inputRange: [0, 1], outputRange: [0, -52] });
 
   if (error && trending.length === 0) {
-    return <ErrorView message={error} onRetry={() => fetchData()} />;
+    return <ErrorView message={error} onRetry={() => void runHomeLoad(true)} />;
   }
 
   return (
@@ -287,79 +442,61 @@ export default function HomeScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={primaryColor} />
         }
       >
-        {/* Cinematic masthead */}
+        {/* New premium hero masthead */}
         <FadeInView delay={0} duration={520} offset={12}>
-          <View style={[styles.header, { paddingTop: insets.top + space.cozy }]}>
+          <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
             <View style={styles.brandCopy}>
-              <Text style={[styles.eyebrow, { color: primaryColor }]}>YOUR ANIME UNIVERSE</Text>
-              <Text style={[styles.brand, { fontSize: compactHeader ? fontSize.xl : fontSize.xxl }]}>
-                ZyniVerse
-              </Text>
+              <View style={[styles.eyebrowPill, { backgroundColor: alpha(primaryColor, 0.12), borderColor: alpha(primaryColor, 0.18) }]}>
+                <Text style={[styles.eyebrow, { color: primaryColor }]}>✨ YOUR ANIME WORLD</Text>
+              </View>
+              <Text style={[styles.brand, { fontSize: compactHeader ? 30 : 38, color: colors.text }]}>Zyni<Text style={{ color: primaryColor }}>Verse</Text></Text>
               <Text style={[styles.greeting, { color: colors.textMuted }]}>
-                {user ? `Hey, ${user.username}` : 'Track karo. Dub dhundo. Fandom se judo.'}
+                {displayName
+                  ? `Hey ${displayName}, ready for your next anime?`
+                  : 'Discover anime. Track episodes. Find your fandom.'}
               </Text>
-              {isChristmas && (
-                <View style={styles.xmasLights} accessibilityLabel="Christmas lights">
-                  {['#f472b6', '#7dd3fc', '#f8fafc', '#facc15', '#34d399'].map((light) => (
-                    <View key={light} style={[styles.xmasBulb, { backgroundColor: light }]} />
-                  ))}
-                </View>
-              )}
             </View>
-            <View style={[styles.headerActions, { gap: compactHeader ? 4 : 6 }]}>
-              <HeaderAction icon="chatbubbles" tint={primaryColor} label="Messages" onPress={() => navigation.navigate('Messages')} compact={compactHeader} />
-              <HeaderAction icon="people" tint={neon.magenta} label="Watch Party" onPress={() => navigation.navigate('WatchParty')} compact={compactHeader} />
+            <View style={[styles.headerActions, { gap: compactHeader ? 6 : 8 }]}>
               <HeaderAction icon="search" tint={neon.blue} label="Search" onPress={() => navigation.navigate('Search')} compact={compactHeader} />
-              <HeaderAction
-                icon="notifications"
-                tint={neon.amber}
-                label="Notifications"
-                onPress={() => navigation.navigate('Notifications')}
-                compact={compactHeader}
-                badge={unread}
-              />
+              <HeaderAction icon="notifications" tint={neon.magenta} label="Notifications" onPress={() => navigation.navigate('Notifications')} compact={compactHeader} badge={unread} />
             </View>
           </View>
         </FadeInView>
 
-        {/* Social pulse — top row, always visible */}
-        <FadeInView delay={40} duration={480}>
-          <View style={styles.pulseSection}>
-            <View style={styles.pulseHead}>
-              <Text style={[styles.pulseEyebrow, { color: neon.magenta }]}>LIVE FANDOM</Text>
-              <Text style={[styles.pulseCaption, { color: colors.textDim }]}>Tap a story to step in</Text>
-            </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.pulseRail}
-            >
-              {SOCIAL_ITEMS.map((item) => (
-                <PressableScale
-                  key={item.title}
-                  onPress={() => navigation.navigate(item.route)}
-                  accessibilityLabel={`Open ${item.title}`}
-                  style={styles.pulseItem}
-                >
-                  <View style={[styles.pulseRing, { borderColor: alpha(item.tint, 0.75) }]}>
-                    <View style={[styles.pulseCore, { backgroundColor: alpha(item.tint, 0.2) }]}>
-                      <Ionicons name={item.icon} size={20} color={item.tint} />
+        {featured ? (
+          <FadeInView delay={40} duration={500}>
+            <TouchableOpacity activeOpacity={0.94} onPress={() => navigation.navigate('AnimeDetail', { id: featured.id, title: animeTitle(featured) })} style={styles.heroCardWrap}>
+              <View style={[styles.heroCard, { backgroundColor: alpha(primaryColor, 0.1), borderColor: alpha(primaryColor, 0.16) }]}>
+                <SafeImage uri={animePoster(featured)} fallbackLabel={animeTitle(featured)} style={styles.heroImage} accessibilityLabel={animeTitle(featured)} />
+                <PosterShade tint="#140C20" opacity={0.94} start={0.12} />
+                <View style={styles.heroContentNew}>
+                  <View style={[styles.heroBadgeNew, { backgroundColor: alpha('#FFFFFF', 0.18) }]}>
+                    <Text style={styles.heroBadgeTextNew}>🔥 TRENDING #1</Text>
+                  </View>
+                  <Text style={styles.heroTitleNew} numberOfLines={2}>{animeTitle(featured)}</Text>
+                  <Text style={styles.heroMetaNew} numberOfLines={1}>
+                    {(featured.episodes ? `${featured.episodes} eps` : featured.status || 'Anime')}{featured.averageScore ? `  •  ★ ${formatScore(featured.averageScore)}` : ''}
+                  </Text>
+                  <View style={styles.heroActions}>
+                    <View style={[styles.heroPrimaryBtn, { backgroundColor: primaryColor }]}>
+                      <Ionicons name="play" size={16} color="#FFFFFF" />
+                      <Text style={styles.heroPrimaryText}>Explore Now</Text>
+                    </View>
+                    <View style={styles.heroSecondaryBtn}>
+                      <Ionicons name="bookmark-outline" size={16} color="#FFFFFF" />
+                      <Text style={styles.heroSecondaryText}>Track</Text>
                     </View>
                   </View>
-                  <Text style={[styles.pulseTitle, { color: colors.text }]}>{item.title}</Text>
-                  <Text style={[styles.pulseSub, { color: colors.textDim }]} numberOfLines={1}>
-                    {item.sub}
-                  </Text>
-                </PressableScale>
-              ))}
-            </ScrollView>
-          </View>
-        </FadeInView>
+                </View>
+              </View>
+            </TouchableOpacity>
+          </FadeInView>
+        ) : null}
 
         {/* Category switch keeps the home feed short and purposeful. */}
-        <FadeInView delay={60} duration={460}>
+        <FadeInView delay={40} duration={460}>
           <View style={styles.section}>
-            <SectionHeading eyebrow="PICK A LANE" title="What are you in the mood for?" tint={primaryColor} />
+            <SectionHeading eyebrow="CHOOSE YOUR LANE" title="What brings you here today?" tint={primaryColor} />
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -421,46 +558,26 @@ export default function HomeScreen() {
           </TouchableOpacity>
         )}
 
-        {/* Poster-led hero */}
-        {(category === 'forYou' || category === 'anime') && featured && (
-          <FadeInView delay={90} duration={560}>
-            <PressableScale
-              onPress={() =>
-                navigation.navigate('AnimeDetail', {
-                  id: featured.id,
-                  title: animeTitle(featured),
-                })
-              }
-              style={styles.heroWrap}
+        {/* NOW AIRING ink ticker — the app's signature editorial strip. */}
+        {(category === 'forYou' || category === 'anime') && (
+          <FadeInView delay={70} duration={460} offset={14} style={styles.tickerWrap}>
+            <GlassPanel
+              tint={heroAccent}
+              shimmer={!reducedMotion}
+              style={[styles.tickerRail, { borderColor: alpha(heroAccent, 0.35) }]}
             >
-              <ImageBackground
-                source={{ uri: featured.bannerImage || animePoster(featured) }}
-                style={[styles.hero, { height: screenWidth < 380 ? 224 : 250 }]}
-                imageStyle={styles.heroImageRadius}
-              >
-                <View style={styles.heroScrim} />
-                <View style={[styles.heroGlow, { backgroundColor: alpha(heroAccent, 0.22) }]} />
-                <View style={styles.heroContent}>
-                  <View style={[styles.heroBadge, { backgroundColor: alpha(heroAccent, 0.22), borderColor: alpha(heroAccent, 0.6) }]}>
-                    <Text style={[styles.heroBadgeText, { color: '#fff' }]}>#1 TRENDING TODAY</Text>
-                  </View>
-                  <Text style={styles.heroTitle} numberOfLines={2}>
-                    {animeTitle(featured)}
+              <View style={[styles.tickerTag, { backgroundColor: heroAccent }]}>
+                <Text style={styles.tickerTagText}>NOW AIRING</Text>
+              </View>
+              <View style={styles.tickerWindow}>
+                <Animated.View style={[styles.tickerTrack, { transform: [{ translateX: tickerX }] }]}>
+                  <Text style={[styles.tickerText, { color: colors.textMuted }]} numberOfLines={1}>
+                    {featured ? `${animeTitle(featured)}  ✦  ${seasonal[0] ? animeTitle(seasonal[0]) : 'Fresh episodes every week'}  ✦  ` : 'Fresh episodes every week  ✦  '}
+                    {featured ? animeTitle(featured) : 'ZyniVerse manga panel feed'}
                   </Text>
-                  <Text style={styles.heroMeta} numberOfLines={1}>
-                    {[
-                      featured.format,
-                      featured.episodes ? `${featured.episodes} eps` : null,
-                      featured.averageScore ? `${featured.averageScore}%` : null,
-                      featured.seasonYear,
-                    ]
-                      .filter(Boolean)
-                      .join('  ')}
-                  </Text>
-                  <NeonButton label="View Details" tint={heroAccent} compact />
-                </View>
-              </ImageBackground>
-            </PressableScale>
+                </Animated.View>
+              </View>
+            </GlassPanel>
           </FadeInView>
         )}
 
@@ -484,7 +601,7 @@ export default function HomeScreen() {
                 </Text>
               </View>
               <View style={[styles.dubCta, { backgroundColor: alpha(neon.amber, 0.18) }]}>
-                <Text style={{ color: neon.amber, fontSize: 11, fontWeight: '800' }}>Open</Text>
+                <Text style={{ color: neon.amber, fontSize: 12, fontWeight: '800' }}>Open</Text>
                 <Ionicons name="arrow-forward" size={14} color={neon.amber} />
               </View>
             </NeonSurface>
@@ -617,6 +734,56 @@ export default function HomeScreen() {
           </FadeInView>
         )}
 
+        {/* Three plain-language actions: the fastest way to understand the app. */}
+        {category === 'forYou' && (
+          <FadeInView delay={80} duration={480}>
+            <View style={styles.section}>
+              <SectionHeading eyebrow="START HERE" title="Three ways to jump in" tint={primaryColor} />
+              <View style={styles.startRow}>
+                {START_ITEMS.map((item, index) => (
+                  <FadeInView
+                    key={item.title}
+                    delay={100 + index * 60}
+                    duration={380}
+                    offset={10}
+                    style={styles.startCol}
+                  >
+                    <PressableScale
+                      onPress={() => openShortcut(item)}
+                      accessibilityLabel={`Open ${item.title}`}
+                    >
+                      <NeonSurface tint={item.tint} style={styles.startCard}>
+                        <View
+                          style={[
+                            styles.startIcon,
+                            { backgroundColor: alpha(item.tint, 0.16) },
+                          ]}
+                        >
+                          <Ionicons name={item.icon} size={20} color={item.tint} />
+                        </View>
+                        <Text
+                          style={[styles.startTitle, { color: colors.text }]}
+                          numberOfLines={2}
+                        >
+                          {item.title}
+                        </Text>
+                        <Text
+                          style={[styles.startSub, { color: colors.textMuted }]}
+                          numberOfLines={3}
+                        >
+                          {item.sub}
+                        </Text>
+                      </NeonSurface>
+                    </PressableScale>
+                  </FadeInView>
+                ))}
+              </View>
+
+
+            </View>
+          </FadeInView>
+        )}
+
         {(category === 'forYou' || category === 'anime') && (
           <>
             <FadeInView delay={250} duration={520} offset={18}>
@@ -698,6 +865,12 @@ export default function HomeScreen() {
           </FadeInView>
         )}
 
+        {category === 'community' && (
+          <FadeInView delay={300} duration={480}>
+            <SocialPulse />
+          </FadeInView>
+        )}
+
         {category === 'tools' && (
           <FadeInView delay={250} duration={500}>
             <ShortcutGrid
@@ -711,15 +884,14 @@ export default function HomeScreen() {
         )}
 
         {category === 'forYou' && (
-          <FadeInView delay={450} duration={500}>
-            <ShortcutGrid
-              eyebrow="MORE TO EXPLORE"
-              title="Quick tools"
-              items={[EXPLORE_ITEMS[1], EXPLORE_ITEMS[0], EXPLORE_ITEMS[2]]}
-              accent={neon.indigo}
-              onPress={openShortcut}
-            />
-          </FadeInView>
+          <>
+            <FadeInView delay={420} duration={480}>
+              <HubRail onOpen={openShortcut} />
+            </FadeInView>
+            <FadeInView delay={460} duration={480}>
+              <SocialPulse />
+            </FadeInView>
+          </>
         )}
 
         <AdBanner placement="home-bottom" />
@@ -781,8 +953,9 @@ const styles = themed(() => ({
     gap: space.cozy,
   },
   brandCopy: { flex: 1 },
+  eyebrowPill: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, marginBottom: 10 },
   eyebrow: {
-    fontSize: 9.5,
+    fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 1.6,
   },
@@ -809,18 +982,36 @@ const styles = themed(() => ({
   },
   headerActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
     paddingTop: 4,
+    maxWidth: 190,
+    rowGap: 8,
   },
   iconButton: {
-    width: 38,
-    height: 38,
+    width: 42,
+    height: 42,
     borderRadius: radius.card,
     backgroundColor: colors.surface,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconButtonCompact: { width: 32, height: 32 },
+  iconButtonCompact: { width: 36, height: 36 },
+  heroCardWrap: { paddingHorizontal: space.comfortable, marginTop: 6, marginBottom: 10 },
+  heroCard: { height: 220, borderRadius: 30, overflow: 'hidden', borderWidth: 1 },
+  heroImage: { width: '100%', height: '100%', position: 'absolute' },
+  heroOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(24,16,36,0.30)' },
+  heroContentNew: { flex: 1, justifyContent: 'flex-end', padding: 18 },
+  heroBadgeNew: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, marginBottom: 10 },
+  heroBadgeTextNew: { color: '#FFFFFF', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  heroTitleNew: { color: '#FFFFFF', fontSize: 30, fontWeight: '900', lineHeight: 34, letterSpacing: -0.8, maxWidth: '88%' },
+  heroMetaNew: { color: 'rgba(255,255,255,0.86)', fontSize: 13, marginTop: 8, fontWeight: '600' },
+  heroActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  heroPrimaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16 },
+  heroPrimaryText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  heroSecondaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  heroSecondaryText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   badge: {
     position: 'absolute',
     top: -3,
@@ -833,7 +1024,7 @@ const styles = themed(() => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
+  badgeText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   pulseSection: { marginBottom: space.section },
   pulseHead: {
     flexDirection: 'row',
@@ -842,21 +1033,21 @@ const styles = themed(() => ({
     paddingHorizontal: space.comfortable,
     marginBottom: space.cozy,
   },
-  pulseEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.5 },
-  pulseCaption: { fontSize: 10 },
+  pulseEyebrow: { fontSize: 12, fontWeight: '900', letterSpacing: 1.5 },
+  pulseCaption: { fontSize: 12 },
   pulseRail: {
     paddingHorizontal: space.comfortable,
     gap: space.comfortable,
   },
   pulseItem: { alignItems: 'center', width: 76 },
   pulseRing: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    borderWidth: 2,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    ...lift('#000000', 0.3, 8),
+    backgroundColor: alpha(colors.surface, 0.9),
   },
   pulseCore: {
     width: 50,
@@ -865,8 +1056,8 @@ const styles = themed(() => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pulseTitle: { fontSize: 11.5, fontWeight: '800', marginTop: 6 },
-  pulseSub: { fontSize: 9.5, marginTop: 1 },
+  pulseTitle: { fontSize: 12.5, fontWeight: '800', marginTop: 6 },
+  pulseSub: { fontSize: 11.5, marginTop: 1 },
   updateCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -883,20 +1074,71 @@ const styles = themed(() => ({
   updateIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   updateTitle: { fontSize: fontSize.sm, fontWeight: '800' },
   updateSub: { fontSize: fontSize.xs, marginTop: 2 },
+  tickerWrap: {
+    marginHorizontal: space.comfortable,
+    marginBottom: 10,
+  },
+  tickerRail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 36,
+    borderWidth: 1,
+    borderRadius: radius.chip,
+    overflow: 'hidden',
+  },
+  tickerTag: {
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  tickerTagText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  tickerWindow: {
+    flex: 1,
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+  },
+  tickerTrack: {
+    width: 900,
+  },
+  tickerText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
   heroWrap: {
     marginHorizontal: space.comfortable,
     marginBottom: space.comfortable,
     borderRadius: radius.stage,
     overflow: 'hidden',
-    ...lift('#000000', 0.5, 16),
+    backgroundColor: colors.surface,
+    ...lift('#98A2B3', 0.16, 14),
   },
   hero: {
     justifyContent: 'flex-end',
   },
-  heroImageRadius: { borderRadius: radius.stage },
+  heroImageRadius: {
+    borderRadius: radius.stage,
+  },
+  heroInkSpine: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 0,
+  },
+  heroInkCut: {
+    position: 'absolute',
+    width: 0,
+    height: 0,
+  },
   heroScrim: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4,5,12,0.42)',
+    backgroundColor: 'rgba(20,24,35,0.28)',
   },
   heroGlow: {
     position: 'absolute',
@@ -906,7 +1148,14 @@ const styles = themed(() => ({
     height: 220,
     borderRadius: 110,
   },
+  heroHalo: {
+    position: 'absolute',
+    top: -58,
+    right: -42,
+    opacity: 0.35,
+  },
   heroContent: { padding: space.comfortable, gap: 6 },
+  heroBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
   heroBadge: {
     alignSelf: 'flex-start',
     borderWidth: 1,
@@ -915,7 +1164,18 @@ const styles = themed(() => ({
     paddingVertical: 4,
     marginBottom: 2,
   },
-  heroBadgeText: { fontSize: 9.5, fontWeight: '900', letterSpacing: 0.7 },
+  heroBadgeText: { fontSize: 10.5, fontWeight: '900', letterSpacing: 0.7 },
+  heroScore: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    borderWidth: 1,
+    borderRadius: borderRadius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  heroScoreText: { fontSize: 12, fontWeight: '900', letterSpacing: 0.4 },
+  heroScoreStar: { fontSize: 12, fontWeight: '900' },
   heroTitle: { color: '#ffffff', fontSize: fontSize.xxl, fontWeight: '800', lineHeight: 30 },
   heroMeta: { color: 'rgba(255,255,255,0.8)', fontSize: fontSize.xs, fontWeight: '600' },
   dubWrap: { marginHorizontal: space.comfortable, marginBottom: space.section },
@@ -928,9 +1188,9 @@ const styles = themed(() => ({
   dubOrb: { position: 'absolute', top: -50, right: -30, width: 150, height: 150, borderRadius: 75 },
   dubIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   dubCopy: { flex: 1 },
-  dubKicker: { color: neon.amber, fontSize: 9, fontWeight: '900', letterSpacing: 1.4 },
+  dubKicker: { color: neon.amber, fontSize: 12, fontWeight: '900', letterSpacing: 1.4 },
   dubTitle: { fontSize: fontSize.md, fontWeight: '800', marginTop: 2 },
-  dubSub: { fontSize: 10.5, marginTop: 2 },
+  dubSub: { fontSize: 12.5, marginTop: 2 },
   dubCta: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -954,22 +1214,22 @@ const styles = themed(() => ({
   },
   progressFill: { height: '100%' },
   continueTitle: { fontSize: fontSize.sm, fontWeight: '700', marginTop: spacing.xs, lineHeight: 17 },
-  continueMeta: { fontSize: 10, marginTop: 2 },
+  continueMeta: { fontSize: 12, marginTop: 2 },
   aotdWrap: { marginHorizontal: space.comfortable },
   aotdCard: { flexDirection: 'row', overflow: 'hidden' },
   aotdImage: { width: 104, height: 148 },
   aotdBody: { flex: 1, padding: space.cozy, justifyContent: 'center' },
   aotdTitle: { fontSize: fontSize.md, fontWeight: '800', lineHeight: 21 },
-  aotdMeta: { fontSize: 10, marginTop: 3 },
-  aotdWhy: { fontSize: 10, lineHeight: 15, marginTop: 6, fontStyle: 'italic' },
+  aotdMeta: { fontSize: 12, marginTop: 3 },
+  aotdWhy: { fontSize: 12, lineHeight: 15, marginTop: 6, fontStyle: 'italic' },
   aotdGenres: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8, gap: 5 },
   aotdChip: { borderRadius: borderRadius.full, paddingHorizontal: 8, paddingVertical: 3 },
-  aotdChipText: { fontSize: 9, fontWeight: '700' },
+  aotdChipText: { fontSize: 12, fontWeight: '700' },
   loginWrap: { marginHorizontal: space.comfortable, marginBottom: space.section },
   loginCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: space.comfortable },
   loginIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   loginTitle: { fontSize: fontSize.md, fontWeight: '800' },
-  loginSubtitle: { fontSize: 10.5, marginTop: 2 },
+  loginSubtitle: { fontSize: 12.5, marginTop: 2 },
   exploreRail: { paddingHorizontal: space.comfortable, gap: spacing.sm },
   exploreChip: {
     flexDirection: 'row',
@@ -984,7 +1244,7 @@ const styles = themed(() => ({
   },
   exploreIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   exploreTitle: { fontSize: 12, fontWeight: '800' },
-  exploreSub: { fontSize: 9.5, marginTop: 1 },
+  exploreSub: { fontSize: 11.5, marginTop: 1 },
   categoryRow: {
     paddingHorizontal: space.comfortable,
     gap: spacing.sm,
@@ -1025,6 +1285,12 @@ const styles = themed(() => ({
     justifyContent: 'center',
     marginBottom: 8,
   },
+  shortcutTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
   shortcutTitle: {
     fontSize: fontSize.sm,
     fontWeight: '800',
@@ -1033,5 +1299,60 @@ const styles = themed(() => ({
     fontSize: fontSize.xs,
     marginTop: 2,
     lineHeight: 14,
+  },
+  startRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: space.comfortable,
+  },
+  startCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  startCard: {
+    padding: space.cozy,
+    minHeight: 128,
+  },
+  startIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  startTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 17,
+  },
+  startSub: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 4,
+  },
+  valueRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: space.comfortable,
+    marginTop: 12,
+  },
+  valuePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  valueText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  exploreCopy: {
+    minWidth: 0,
+    flexShrink: 1,
   },
 }));

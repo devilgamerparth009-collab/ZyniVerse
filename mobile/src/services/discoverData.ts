@@ -81,8 +81,8 @@ const MODE_TEXT: Partial<Record<DiscoverMode, [string, string, string?]>> = {
   theories: ['Theories', 'Your theories', 'Saved on your device.'],
   wiki: ['Wiki', 'Your wiki notes', 'Saved on your device.'],
   blog: ['Blog', 'Your drafts', 'Saved on your device.'],
-  clubs: ['Clubs', 'Your club notes', 'Saved on your device.'],
-  posts: ['Posts', 'Your drafts', 'Saved on your device.'],
+  clubs: ['Clubs', 'Community clubs', 'Browse and join public communities.'],
+  posts: ['Posts', 'Community posts', 'Read and share hot takes.'],
   stats: ['Stats', 'Watching statistics', 'Based on your saved titles.'],
   timeline: ['Timeline', 'Activity timeline', 'Based on your saved titles.'],
   wrapped: ['Wrapped / Recap', 'Your recap', 'A private recap from your saved titles.'],
@@ -120,8 +120,6 @@ const LOCAL_COLLECTIONS: Partial<Record<DiscoverMode, string>> = {
   theories: 'content:theories',
   wiki: 'content:wiki',
   blog: 'content:blog',
-  clubs: 'community:clubs',
-  posts: 'community:posts',
   figures: 'catalog:figures',
   'live-action': 'catalog:live-action',
   conventions: 'community:conventions',
@@ -331,6 +329,30 @@ export async function loadDiscover(mode: DiscoverMode, params: DiscoverParams = 
 
   if (localCollectionForMode(mode) || ['stats', 'wrapped', 'graph', 'watch-stats'].includes(mode)) {
     return filterResult(await loadLocalMode(mode), query);
+  }
+
+  // Clubs and posts are server-backed community surfaces, never local notes.
+  if (mode === 'clubs') {
+    return {
+      ...meta,
+      mode,
+      items: [
+        infoItem('clubs-list', 'Browse clubs', 'Join public communities', { route: 'Clubs' }),
+        infoItem('clubs-hub', 'Community hub', 'Create or join a club', { route: 'CommunityHub' }),
+      ],
+    };
+  }
+  if (mode === 'posts') {
+    return {
+      ...meta,
+      mode,
+      items: [
+        infoItem('posts-feed', 'Community feed', 'Read and share hot takes', { route: 'Feed' }),
+        infoItem('posts-chats', 'Fan chats', 'Private DMs and members-only groups', {
+          route: 'LocalChats',
+        }),
+      ],
+    };
   }
 
   switch (mode) {

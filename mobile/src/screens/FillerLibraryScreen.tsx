@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -12,6 +13,10 @@ import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/ScreenHeader';
 import PressableScale from '../components/PressableScale';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
+import SafeImage from '../components/SafeImage';
 import { useTheme } from '../hooks/useTheme';
 import { colors, spacing, fontSize, borderRadius } from '../theme';
 import { listDirectFillerGuides, type FillerGuideSummary } from '../services/fillerDirect';
@@ -73,9 +78,10 @@ export default function FillerLibraryScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <ScreenHeader title="Filler Guides" emoji="⏭️" subtitle="Skip the filler, enjoy the story" />
+      <AmbientGlow tint={theme.primary} tintAlt="#fbbf24" intensity={0.7} />
+      <ScreenHeader title="Filler Guides" emoji="⏭️" subtitle="Skip the filler, enjoy the story" accent={theme.primary} />
 
-      <View style={[styles.searchWrap, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+      <NeonSurface tint={theme.primary} active style={[styles.searchWrap, { borderColor: theme.border, backgroundColor: theme.surface }]}>
         <Text style={styles.searchIcon}>🔍</Text>
         <TextInput
           value={query}
@@ -85,34 +91,47 @@ export default function FillerLibraryScreen() {
           style={[styles.searchInput, { color: theme.text }]}
           autoCorrect={false}
         />
-      </View>
+      </NeonSurface>
 
       {loading && items.length === 0 ? (
         <ActivityIndicator color={colors.primary} style={styles.loading} />
       ) : (
-        <FlatList
+        <FlatList {...LIST_PERF}
           data={items}
           keyExtractor={(item) => item.slug}
           contentContainerStyle={{
             padding: spacing.md,
             paddingBottom: insets.bottom + spacing.xxl,
           }}
-          renderItem={({ item }) => (
+          renderItem={({ item, index }) => (
+            <FadeInView delay={Math.min(index * 35, 320)} offset={10}>
+            <NeonSurface tint={theme.primary} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <PressableScale
-              key={item.slug}
               onPress={() => openGuide(item)}
-              style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              style={{ backgroundColor: 'transparent', borderWidth: 0, padding: 0 }}
             >
-              <View style={styles.cardTop}>
-                <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>
-                  {item.title}
-                </Text>
-                <Text style={[styles.chevron, { color: theme.primary }]}>›</Text>
-              </View>
-              <Text style={[styles.meta, { color: theme.textDim }]}>
-                {item.fillerCount} filler · {item.episodeCount} episodes
-              </Text>
-            </PressableScale>
+              <View style={styles.cardRow}>
+                <SafeImage
+                  uri={(item as any).image || (item as any).posterUrl || (item as any).coverImage?.large || null}
+                  lookupTitle={item.title}
+                  fallbackLabel={item.title}
+                  style={styles.poster}
+                />
+                <View style={{ flex: 1 }}>
+                  <View style={styles.cardTop}>
+                    <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>
+                      {item.title}
+                    </Text>
+                    <Text style={[styles.chevron, { color: theme.primary }]}>›</Text>
+                  </View>
+                  <Text style={[styles.meta, { color: theme.textDim }]}>
+                    {item.fillerCount} filler • {item.episodeCount} episodes
+                  </Text>
+                  <Text style={[styles.meta, { color: theme.textMuted, marginTop: 6 }]}>Tap to open guide</Text>
+                </View>
+              </View>            </PressableScale>
+            </NeonSurface>
+            </FadeInView>
           )}
           ListEmptyComponent={
             <View style={styles.empty}>
@@ -161,6 +180,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.sm,
   },
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  poster: { width: 56, height: 80, borderRadius: 10, backgroundColor: '#1a1a24' },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flex: 1, fontSize: fontSize.sm, fontWeight: '800' },
   chevron: { fontSize: 22, fontWeight: '800' },
@@ -170,5 +191,5 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: fontSize.sm, fontWeight: '800', textAlign: 'center' },
   emptySub: { fontSize: fontSize.xs, textAlign: 'center', marginTop: 6 },
   retry: { marginTop: spacing.md, paddingHorizontal: 18, paddingVertical: 9, borderRadius: borderRadius.full },
-  retryText: { color: '#08090f', fontSize: fontSize.xs, fontWeight: '900' },
+  retryText: { color: '#FFFFFF', fontSize: fontSize.xs, fontWeight: '900' },
 });

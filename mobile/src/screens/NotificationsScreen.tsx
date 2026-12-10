@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -20,6 +21,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorView from '../components/ErrorView';
 import FadeInView from '../components/FadeInView';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 
 const TYPE_ICON: Record<string, string> = {
   AIRING: '📺',
@@ -126,7 +128,7 @@ export default function NotificationsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: themeColors.background }}>
       <AmbientGlow tint={themeColors.primary || '#22d3ee'} tintAlt="#a855f7" intensity={0.7} />
-      <FlatList
+      <FlatList {...LIST_PERF}
       data={items}
       keyExtractor={(item) => item.id}
       style={[styles.container, { backgroundColor: 'transparent' }]}
@@ -138,7 +140,7 @@ export default function NotificationsScreen() {
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
       }
       ListHeaderComponent={
-        <View style={styles.header}>
+        <NeonSurface tint={themeColors.primary || '#22d3ee'} active style={styles.header}>
           <Text style={styles.headerText}>
             {unread > 0 ? `${unread} unread` : 'All caught up'}
           </Text>
@@ -147,12 +149,13 @@ export default function NotificationsScreen() {
               <Text style={styles.markAll}>Mark all read</Text>
             </TouchableOpacity>
           )}
-        </View>
+        </NeonSurface>
       }
       renderItem={({ item, index }) => (
         <FadeInView delay={Math.min(index * 40, 320)} offset={12} duration={340}>
+          <NeonSurface tint={themeColors.primary || '#22d3ee'} active={!item.read} style={[styles.card, !item.read && styles.cardUnread]}>
           <TouchableOpacity
-            style={[styles.card, !item.read && styles.cardUnread]}
+            style={{ backgroundColor: 'transparent', borderWidth: 0, padding: 0 }}
             activeOpacity={0.8}
             onPress={() => openNotification(item)}
           >
@@ -170,6 +173,7 @@ export default function NotificationsScreen() {
             </View>
             {!item.read && <View style={styles.dot} />}
           </TouchableOpacity>
+          </NeonSurface>
         </FadeInView>
       )}
       ListEmptyComponent={
@@ -241,7 +245,7 @@ const styles = themed(() => ({
   },
   time: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: spacing.xs,
   },
   dot: {
@@ -281,7 +285,7 @@ const styles = themed(() => ({
     borderRadius: borderRadius.md,
   },
   primaryButtonText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: fontSize.sm,
   },

@@ -18,6 +18,8 @@ import { api } from '../services/api';
 import { QuizQuestion } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import FadeInView from '../components/FadeInView';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import PressableScale from '../components/PressableScale';
 import Celebration from '../components/Celebration';
 import ErrorView from '../components/ErrorView';
@@ -195,6 +197,7 @@ export default function QuizScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader
         title="Daily Quiz"
         emoji="🧠"
@@ -214,7 +217,7 @@ export default function QuizScreen() {
         </View>
 
         <FadeInView key={current.id} delay={20}>
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <NeonSurface tint={tint} active style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.chipRow}>
               <View style={[styles.chip, { backgroundColor: `${tint}22` }]}>
                 <Text style={[styles.chipText, { color: tint }]}>{current.category}</Text>
@@ -244,13 +247,16 @@ export default function QuizScreen() {
             {!!current.animeTitle && (
               <Text style={[styles.animeHint, { color: colors.textDim }]}>from {current.animeTitle}</Text>
             )}
-          </View>
+          </NeonSurface>
         </FadeInView>
 
         {current.options.map((option, i) => {
           const isSelected = selected === option;
-          const isCorrectAnswer =
-            !!result && result.answer && option.trim().toLowerCase() === result.answer.trim().toLowerCase();
+          const isCorrectAnswer = !!(
+            result &&
+            result.answer &&
+            option.trim().toLowerCase() === result.answer.trim().toLowerCase()
+          );
           const isWrongPick = !!result && isSelected && !result.correct;
 
           let borderColor = colors.border;
@@ -271,11 +277,11 @@ export default function QuizScreen() {
 
           return (
             <FadeInView key={option} delay={60 + i * 55} offset={10}>
+              <NeonSurface tint={borderColor} active={isSelected || isCorrectAnswer} style={[styles.option, { backgroundColor: bg, borderColor }]}>
               <TouchableOpacity
                 activeOpacity={0.85}
                 disabled={!!selected}
                 onPress={() => choose(option)}
-                style={[styles.option, { backgroundColor: bg, borderColor }]}
               >
                 <Text style={[styles.optionLetter, { color: textColor }]}>
                   {String.fromCharCode(65 + i)}
@@ -284,6 +290,7 @@ export default function QuizScreen() {
                 {isCorrectAnswer && <Text style={styles.optionMark}>✓</Text>}
                 {isWrongPick && <Text style={styles.optionMark}>✕</Text>}
               </TouchableOpacity>
+              </NeonSurface>
             </FadeInView>
           );
         })}
@@ -384,7 +391,7 @@ const styles = StyleSheet.create({
     lineHeight: 25,
   },
   animeHint: {
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 4,
     fontStyle: 'italic',
   },
@@ -436,7 +443,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   scorePillText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
   resultWrap: {
@@ -474,7 +481,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   primaryBtnText: {
-    color: '#08090f',
+    color: '#FFFFFF',
     fontSize: fontSize.md,
     fontWeight: '900',
   },

@@ -27,6 +27,9 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import { api } from '../services/api';
 import { Reel } from '../types';
 import PressableScale from '../components/PressableScale';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
 import { spacing, borderRadius } from '../theme';
 import { timeAgo } from '../utils/helpers';
 
@@ -517,7 +520,7 @@ export default function ReelsScreen() {
         )}
 
         {/* Side action buttons (Like, Comments, Share, Report) */}
-        <View style={[styles.actions, { bottom: insets.bottom + 90 }]}>
+        <NeonSurface tint={tint} style={[styles.actions, { bottom: insets.bottom + 110 }]}> 
           {/* Like */}
           <PressableScale style={styles.actionBtn} onPress={() => toggleLike(item)}>
             <HeartBurst on={liked} />
@@ -539,14 +542,14 @@ export default function ReelsScreen() {
           </PressableScale>
 
           {/* Report */}
-          <TouchableOpacity style={styles.actionBtn} onPress={() => handleOpenReport(item)}>
+          <TouchableOpacity style={styles.actionBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} onPress={() => handleOpenReport(item)}>
             <Text style={{ fontSize: 18, opacity: 0.8 }}>🚩</Text>
             <Text style={[styles.actionLabel, { opacity: 0.8 }]}>Report</Text>
           </TouchableOpacity>
-        </View>
+        </NeonSurface>
 
         {/* Bottom info */}
-        <View style={[styles.bottom, { paddingBottom: insets.bottom + 16 }]}>
+        <View style={[styles.bottom, { paddingBottom: insets.bottom + 24 }]}>
           <View style={styles.userRow}>
             {item.user?.avatar ? (
               <Image source={{ uri: item.user.avatar }} style={styles.avatar} />
@@ -632,11 +635,14 @@ export default function ReelsScreen() {
         if (h > 0 && Math.abs(h - measuredHeight) > 2) setMeasuredHeight(h);
       }}
     >
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.5} still />
       {/* Fixed top bar: feed switch, sort, upload, mute */}
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+      <FadeInView delay={20} from="up">
+        <NeonSurface tint={tint} active style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
           style={styles.iconBtn}
+          hitSlop={{top:8,bottom:8,left:8,right:8}}
           accessibilityLabel="Back"
         >
           <Text style={styles.iconText}>‹</Text>
@@ -655,6 +661,7 @@ export default function ReelsScreen() {
                 key={t.key}
                 onPress={() => setFeed(t.key)}
                 style={[styles.feedTab, on && { backgroundColor: 'rgba(255,255,255,0.18)' }]}
+                hitSlop={{top:6,bottom:6,left:4,right:4}}
                 activeOpacity={0.8}
               >
                 <Text style={[styles.feedTabText, { color: on ? '#fff' : 'rgba(255,255,255,0.62)' }]}>
@@ -669,6 +676,7 @@ export default function ReelsScreen() {
           <TouchableOpacity
             onPress={() => setSort((s) => (s === 'newest' ? 'popular' : 'newest'))}
             style={styles.iconBtn}
+            hitSlop={{top:8,bottom:8,left:8,right:8}}
             accessibilityLabel="Change sort"
           >
             <Text style={{ fontSize: 14 }}>{sort === 'newest' ? '🕒' : '🔥'}</Text>
@@ -676,6 +684,7 @@ export default function ReelsScreen() {
           <TouchableOpacity
             onPress={handleOpenUpload}
             style={[styles.uploadPill, { backgroundColor: tint }]}
+            hitSlop={{top:6,bottom:6,left:6,right:6}}
             activeOpacity={0.8}
           >
             <Text style={styles.uploadPillText}>+</Text>
@@ -683,12 +692,14 @@ export default function ReelsScreen() {
           <TouchableOpacity
             onPress={toggleMuted}
             style={styles.iconBtn}
+            hitSlop={{top:8,bottom:8,left:8,right:8}}
             accessibilityLabel={muted ? 'Unmute' : 'Mute'}
           >
             <Text style={{ fontSize: 15 }}>{muted ? '🔇' : '🔊'}</Text>
           </TouchableOpacity>
         </View>
-      </View>
+        </NeonSurface>
+      </FadeInView>
 
       {loading ? (
         <View style={styles.center}>
@@ -800,14 +811,14 @@ export default function ReelsScreen() {
                 {comments.map((c) => (
                   <View key={c.id} style={styles.commentRow}>
                     <View style={[styles.avatar, styles.avatarFallback, { width: 28, height: 28, backgroundColor: tint }]}>
-                      <Text style={{ color: '#0b0b10', fontWeight: '800', fontSize: 11 }}>
+                      <Text style={{ color: '#0b0b10', fontWeight: '800', fontSize: 12 }}>
                         {c.user?.username?.[0]?.toUpperCase() || '?'}
                       </Text>
                     </View>
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <Text style={{ color: colors.text, fontSize: 12, fontWeight: '800' }}>@{c.user?.username}</Text>
-                        <Text style={{ color: colors.textDim, fontSize: 10 }}>{timeAgo(c.createdAt)}</Text>
+                        <Text style={{ color: colors.textDim, fontSize: 12 }}>{timeAgo(c.createdAt)}</Text>
                       </View>
                       <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 2 }}>{c.content}</Text>
                     </View>
@@ -974,9 +985,9 @@ const styles = StyleSheet.create({
     zIndex: 30,
   },
   iconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: 'rgba(0,0,0,0.5)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -991,35 +1002,57 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
   },
-  uploadPill: {
+  feedSwitch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 20,
+    padding: 3,
+  },
+  feedTab: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 18,
+    paddingVertical: 8,
+    borderRadius: 16,
+    minHeight: 36,
+    justifyContent: 'center',
+  },
+  feedTabText: { fontSize: 12, fontWeight: '800' },
+  uploadPill: {
+    minWidth: 42,
+    minHeight: 42,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },
   uploadPillText: {
-    color: '#08090f',
-    fontSize: 12,
+    color: '#FFFFFF',
+    fontSize: 18,
+    lineHeight: 20,
     fontWeight: '900',
   },
   actions: {
     position: 'absolute',
-    right: 12,
-    gap: 18,
+    right: 10,
+    gap: 14,
     alignItems: 'center',
     zIndex: 10,
   },
   actionBtn: {
     alignItems: 'center',
     backgroundColor: 'rgba(0,0,0,0.3)',
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    borderRadius: 14,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    minWidth: 52,
+    minHeight: 52,
+    borderRadius: 16,
+    justifyContent: 'center',
   },
   actionLabel: {
     color: '#fff',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
     marginTop: 2,
     textShadowColor: 'rgba(0,0,0,0.9)',
@@ -1062,7 +1095,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 4,
   },
-  durationText: { color: '#fff', fontSize: 9, fontWeight: '800' },
+  durationText: { color: '#fff', fontSize: 11, fontWeight: '800' },
   caption: {
     color: '#f8fafc',
     fontSize: 13,
@@ -1083,7 +1116,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     maxWidth: '100%',
   },
-  animeChipText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  animeChipText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
   loadingText: { color: '#94a3b8', fontSize: 12 },
   emptyTitle: { color: '#fff', fontSize: 18, fontWeight: '900' },
@@ -1123,7 +1156,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 40,
   },
-  publishBtnText: { color: '#08090f', fontSize: 15, fontWeight: '900' },
+  publishBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
   sheetBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.65)',
@@ -1172,7 +1205,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendBtnText: { color: '#08090f', fontSize: 13, fontWeight: '900' },
+  sendBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
   reportCard: {
     margin: 20,
     borderRadius: 20,
@@ -1210,35 +1243,21 @@ const styles = StyleSheet.create({
   followBtn: {
     borderWidth: 1,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3.5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    minHeight: 32,
+    justifyContent: 'center',
     marginLeft: 2,
   },
   followText: {
-    fontSize: 10.5,
+    fontSize: 12.5,
     fontWeight: '900',
   },
   captionMore: {
     color: 'rgba(255,255,255,0.72)',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
     marginTop: 2,
-  },
-  feedSwitch: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    borderRadius: 999,
-    padding: 3,
-    gap: 2,
-  },
-  feedTab: {
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  feedTabText: {
-    fontSize: 11.5,
-    fontWeight: '800',
   },
   toastWrap: {
     position: 'absolute',

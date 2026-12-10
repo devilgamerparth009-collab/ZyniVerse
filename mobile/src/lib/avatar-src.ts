@@ -12,6 +12,13 @@ const AVATAR_PROXY_HOSTS = [
   "wikimedia.org",
   "wikipedia.org",
   "placewaifu.com",
+  // Official convention organiser / ticket artwork hosts.
+  "tickets.comicconindia.com",
+  "comicconindia.com",
+  "website-files.com",
+  "otatokyo.jp",
+  "animeindia.live",
+  "images.unsplash.com",
 ];
 
 export function isAllowedAvatarHost(hostname: string): boolean {
@@ -38,6 +45,7 @@ export function directImageUrl(url: string | null | undefined): string | null {
   if (typeof url !== "string") return null;
   let raw = url.trim();
   if (!raw) return null;
+  if (raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("file://") || raw.startsWith("content://")) return raw;
   if (raw.startsWith("//")) raw = `https:${raw}`;
   if (/^http:\/\//i.test(raw)) raw = `https://${raw.slice("http://".length)}`;
   if (raw.startsWith("/")) return `${SITE_ORIGIN}${raw}`;

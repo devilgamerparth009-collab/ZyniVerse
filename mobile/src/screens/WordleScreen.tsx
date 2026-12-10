@@ -18,6 +18,8 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../hooks/useTheme';
 import ScreenHeader from '../components/ScreenHeader';
 import PressableScale from '../components/PressableScale';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import FadeInView from '../components/FadeInView';
 import { spacing, borderRadius } from '../theme';
 
@@ -193,6 +195,7 @@ export default function WordleScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#38bdf8" intensity={0.7} />
       <ScreenHeader
         title="Anime Wordle"
         subtitle="Guess today's mystery anime (6 tries)"
@@ -208,7 +211,7 @@ export default function WordleScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* Stats bar */}
-          <View style={[styles.statsRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <NeonSurface tint={tint} active style={[styles.statsRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.statCol}>
               <Text style={[styles.statNum, { color: tint }]}>{stats.played}</Text>
               <Text style={[styles.statLabel, { color: colors.textMuted }]}>PLAYED</Text>
@@ -223,13 +226,15 @@ export default function WordleScreen() {
               <Text style={[styles.statNum, { color: '#f59e0b' }]}>{stats.streak}🔥</Text>
               <Text style={[styles.statLabel, { color: colors.textMuted }]}>STREAK</Text>
             </View>
-          </View>
+          </NeonSurface>
 
           {/* Guesses list */}
           <View style={styles.guessesList}>
             {guesses.map((g, i) => (
               <FadeInView key={`${g.guess}-${i}`} delay={60} offset={10}>
-                <View
+                <NeonSurface
+                  tint={g.isCorrect ? '#00ff7c' : tint}
+                  active={g.isCorrect}
                   style={[
                     styles.guessCard,
                     {
@@ -288,7 +293,7 @@ export default function WordleScreen() {
                       )}
                     </View>
                   )}
-                </View>
+                </NeonSurface>
               </FadeInView>
             ))}
 
@@ -437,7 +442,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: 1,
   },
-  hintText: { fontSize: 11, fontWeight: '700' },
+  hintText: { fontSize: 12, fontWeight: '700' },
   emptySlot: {
     height: 48,
     borderRadius: borderRadius.md,
@@ -465,7 +470,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  guessBtnText: { color: '#08090f', fontSize: 14, fontWeight: '900' },
+  guessBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
   suggestions: {
     borderRadius: borderRadius.md,
     borderWidth: 1,
@@ -489,7 +494,7 @@ const styles = StyleSheet.create({
   resultTitle: { fontSize: 18, fontWeight: '900' },
   answerText: { fontSize: 15, marginTop: 4 },
   resultMeta: { fontSize: 12, textAlign: 'center', marginTop: 2 },
-  nextPuzzleNote: { fontSize: 11, marginTop: 6 },
+  nextPuzzleNote: { fontSize: 12, marginTop: 6 },
   hintCard: {
     flexDirection: 'row',
     alignItems: 'center',

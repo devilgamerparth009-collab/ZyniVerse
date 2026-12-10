@@ -25,6 +25,8 @@ import PressableScale from '../components/PressableScale';
 import ErrorView from '../components/ErrorView';
 import { spacing, fontSize, borderRadius } from '../theme';
 import { openSafeWebUrl } from '../utils/safeLinks';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const COL_GAP = spacing.sm;
@@ -110,13 +112,14 @@ export default function WallpapersScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.75} />
       <ScreenHeader title="Wallpapers" emoji="🖼️" subtitle="4K anime art for your phone" accent={tint} />
 
       <ScrollView
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.searchWrap}>
+        <NeonSurface tint={tint} style={styles.searchWrap}>
           <TextInput
             value={query}
             onChangeText={setQuery}
@@ -129,7 +132,7 @@ export default function WallpapersScreen() {
             autoCorrect={false}
             returnKeyType="search"
           />
-        </View>
+        </NeonSurface>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
           {SORTS.map((s) => {
@@ -177,7 +180,7 @@ export default function WallpapersScreen() {
             {items.map((item, i) => (
               <FadeInView key={item.id} delay={Math.min(i * 35, 420)} offset={10}>
                 <PressableScale onPress={() => openPreview(item)}>
-                  <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <NeonSurface tint={tint} style={styles.card}>
                     <Image
                       source={{ uri: item.thumbnailUrl || item.imageUrl }}
                       style={styles.image}
@@ -191,7 +194,7 @@ export default function WallpapersScreen() {
                         ❤️ {item.likes} · ⬇️ {item.downloads}
                       </Text>
                     </View>
-                  </View>
+                  </NeonSurface>
                 </PressableScale>
               </FadeInView>
             ))}
@@ -227,7 +230,7 @@ export default function WallpapersScreen() {
                   onPress={() => download(preview)}
                   accessibilityLabel="Download wallpaper"
                 >
-                  <Text style={[styles.modalBtnText, { color: '#08090f' }]}>⬇️ Save</Text>
+                  <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>⬇️ Save</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.modalBtn}
@@ -269,7 +272,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   chipText: {
-    fontSize: 11,
+    fontSize: 12,
   },
   center: {
     paddingVertical: spacing.xl,
@@ -291,9 +294,6 @@ const styles = StyleSheet.create({
   },
   card: {
     width: CARD_W,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    overflow: 'hidden',
     marginBottom: spacing.sm,
   },
   image: {
@@ -304,11 +304,11 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   cardTitle: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   cardMeta: {
-    fontSize: 9,
+    fontSize: 11,
     marginTop: 2,
   },
   modal: {
@@ -338,7 +338,7 @@ const styles = StyleSheet.create({
   },
   modalMeta: {
     color: 'rgba(255,255,255,0.6)',
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 2,
   },
   modalBtn: {

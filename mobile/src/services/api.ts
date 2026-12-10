@@ -3,7 +3,14 @@ import * as SecureStore from 'expo-secure-store';
 import { NativeModules } from 'react-native';
 import { directImageUrl, unproxyImageUrl } from '../lib/avatar-src';
 import { lookupDirectFiller } from './fillerDirect';
-import { supabaseSelect, withDirectFallback } from './supabasePublic';
+import {
+  isoDate,
+  supabaseSelect,
+  withDirectFallback,
+  withWebsiteFallback,
+} from './supabasePublic';
+import { THEATRICAL_RELEASES as BUNDLED_THEATRICAL_RELEASES } from '../data/theatricalFallback';
+import { getBundledOSTResponse } from '../data/ostFallback';
 import {
   directAiringSchedule,
   directAnimeDetail,
@@ -23,8 +30,13 @@ import {
 import {
   Anime,
   AnimeDubStatusResponse,
+  AchievementsResponse,
   CharacterEdge,
   CharactersResponse,
+  ClubDetailResponse,
+  ClubsResponse,
+  ConventionsResponse,
+  DiscoveredReviewsResponse,
   DubStatus,
   DubScheduleLanguage,
   DubScheduleResponse,
@@ -51,7 +63,15 @@ import {
   ReviewItem,
   ScheduleItem,
   SearchSuggestion,
+  SpinResult,
+  SpinStatus,
   User,
+  VibeCheckInResponse,
+  VibeLeaderboardResponse,
+  VibeLivePin,
+  VibeLiveResponse,
+  VibeLiveShareResponse,
+  VibeNearbyResponse,
   VibeResponse,
   WatchParty,
   WatchPartyMessage,
@@ -75,7 +95,8 @@ import {
 } from '../types/social';
 import { dubFormat, dubSearchTitle, dubTitleKey } from '../utils/dub-title';
 
-export const WEB_HOST = 'https://zyverse.in';
+const ENV_WEB_HOST = (process.env.EXPO_PUBLIC_API_BASE_URL || '').trim().replace(/\/+$/, '');
+export const WEB_HOST = ENV_WEB_HOST || 'https://zyverse.in';
 const WEB_API = `${WEB_HOST}/api`;
 // Sent with API requests so the server can distinguish the official app from
 // generic scrapers. No secret is shipped in the APK; the server verifies this
@@ -447,6 +468,9 @@ async function requestJson<T>(
     throw new Error(friendlyHttpError(lastStatus, lastMessage));
   } catch (e: any) {
     if (e?.name === 'AbortError') throw new Error('Request timed out. Check your connection.');
+    if (typeof e?.message === 'string' && /network request failed/i.test(e.message)) {
+      throw new Error('Network unavailable. Check your internet connection.');
+    }
     throw e;
   }
 }
@@ -785,11 +809,22 @@ async function loginWithMobileSession(
   password: string,
   totp?: string
 ): Promise<User> {
-  const res = await fetchWithTimeout(`${WEB_API}/mobile/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ email, password, ...(totp ? { totp } : {}) }),
-  });
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(`${WEB_API}/mobile/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ email, password, ...(totp ? { totp } : {}) }),
+    });
+  } catch (e: any) {
+    const msg = String(e?.message || e || '');
+    const hint = /timeout|network|fetch|failed/i.test(msg)
+      ? `Cannot reach ZyniVerse backend (${WEB_HOST}). Check connection or configure EXPO_PUBLIC_API_BASE_URL for a direct backend.`
+      : 'Could not sign in right now.';
+    const error = new Error(hint) as Error & { status?: number; code?: string };
+    error.code = 'NETWORK_ERROR';
+    throw error;
+  }
   const payload = (await res.json().catch(() => null)) as MobileSessionLoginResponse | null;
   if (!res.ok || !payload?.ok) {
     const error = new Error(
@@ -816,6 +851,38 @@ async function loginWithMobileSession(
   };
   // An older OAuth session can still sit in the native WebView jar. Remove it
   // so the explicit cookie below is the only one sent on authenticated calls.
+  await clearNativeCookies();
+  await saveSessionToStorage(payload.cookie, user);
+  return user;
+}
+
+async function loginWithGoogleIdToken(idToken: string): Promise<User> {
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(`${WEB_API}/auth/mobile-google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+  } catch (e: any) {
+    const msg = String(e?.message || e || '');
+    const hint = /timeout|network|fetch|failed/i.test(msg)
+      ? `Cannot reach ZyniVerse backend (${WEB_HOST}). Check connection and try again.`
+      : 'Google sign-in could not be completed right now.';
+    const error = new Error(hint) as Error & { code?: string };
+    error.code = 'NETWORK_ERROR';
+    throw error;
+  }
+  const payload = (await res.json().catch(() => null)) as MobileSessionLoginResponse | null;
+  if (!res.ok || !payload?.ok || !payload.cookie || !payload.user?.id) {
+    throw new Error(payload?.error || 'Google sign-in could not be completed. Please try again.');
+  }
+  const user: User = {
+    id: payload.user.id,
+    username: payload.user.username || payload.user.email || 'User',
+    email: payload.user.email || '',
+    avatar: payload.user.avatar || undefined,
+  };
   await clearNativeCookies();
   await saveSessionToStorage(payload.cookie, user);
   return user;
@@ -1379,35 +1446,47 @@ async function getDubCatalog(query: DubCatalogQuery): Promise<DubCatalogResponse
     query.page || 1,
   ].join('_');
 
-  return fetchWithCache(key, async () => {
-    const data = await requestJson<DubCatalogResponse>(
-      buildUrl('/dub/catalog', {
-        kind: query.kind,
-        language: query.language,
-        genre: query.genre,
-        source: query.source,
-        q: query.q,
-        sort: query.sort,
-        page: query.page ?? 1,
-        limit: query.limit ?? 24,
-      })
-    );
-    return { ...data, items: await hydrateDubPosters(data?.items || []) };
-  });
+  return fetchWithCache(key, () =>
+    withWebsiteFallback<DubCatalogResponse>(
+      async () => {
+        const data = await requestJson<DubCatalogResponse>(
+          buildUrl('/dub/catalog', {
+            kind: query.kind,
+            language: query.language,
+            genre: query.genre,
+            source: query.source,
+            q: query.q,
+            sort: query.sort,
+            page: query.page ?? 1,
+            limit: query.limit ?? 24,
+          })
+        );
+        return { ...data, items: await hydrateDubPosters(data?.items || []) };
+      },
+      () => directDubCatalog(query),
+      (value) => !!value && Array.isArray(value.items)
+    )
+  );
 }
 
 async function getDubWeeklySchedule(): Promise<DubScheduleListResponse> {
-  return fetchWithCache('dub_weekly_schedule', async () => {
-    const data = await requestJson<DubScheduleListResponse>(`${WEB_API}/dub/schedule?limit=200`);
-    const groups = await Promise.all(
-      (data?.groups || []).map(async (group) => ({
-        ...group,
-        items: await hydrateDubPosters(group?.items || []),
-      }))
-    );
-    const unscheduled = await hydrateDubPosters(data?.unscheduled || []);
-    return { ...data, groups, unscheduled };
-  });
+  return fetchWithCache('dub_weekly_schedule', () =>
+    withWebsiteFallback<DubScheduleListResponse>(
+      async () => {
+        const data = await requestJson<DubScheduleListResponse>(`${WEB_API}/dub/schedule?limit=200`);
+        const groups = await Promise.all(
+          (data?.groups || []).map(async (group) => ({
+            ...group,
+            items: await hydrateDubPosters(group?.items || []),
+          }))
+        );
+        const unscheduled = await hydrateDubPosters(data?.unscheduled || []);
+        return { ...data, groups, unscheduled };
+      },
+      () => directDubWeeklySchedule(),
+      (value) => !!value && Array.isArray(value.groups)
+    )
+  );
 }
 
 /**
@@ -1444,14 +1523,28 @@ async function getDubLiveSchedule(force = false): Promise<LiveDubScheduleRespons
 
 async function getDubLanguageStats(): Promise<DubLanguageStat[]> {
   const data = await fetchWithCache('dub_language_stats', () =>
-    requestJson<DubLanguagesResponse>(`${WEB_API}/dub/languages`)
+    withWebsiteFallback<DubLanguagesResponse>(
+      () => requestJson<DubLanguagesResponse>(`${WEB_API}/dub/languages`),
+      async () => {
+        const languages = await directDubLanguages();
+        return { success: true, total: languages.length, languages };
+      },
+      (value) => !!value && Array.isArray(value.languages)
+    )
   );
   return Array.isArray(data?.languages) ? data.languages : [];
 }
 
 async function getDubGenres(kind?: 'series' | 'movie'): Promise<DubGenreStat[]> {
   const data = await fetchWithCache(`dub_genres_${kind || 'all'}`, () =>
-    requestJson<DubGenresResponse>(buildUrl('/dub/genres', { kind }))
+    withWebsiteFallback<DubGenresResponse>(
+      () => requestJson<DubGenresResponse>(buildUrl('/dub/genres', { kind })),
+      async () => {
+        const genres = await directDubGenres();
+        return { success: true, total: genres.length, genres };
+      },
+      (value) => !!value && Array.isArray(value.genres)
+    )
   );
   return Array.isArray(data?.genres) ? data.genres : [];
 }
@@ -1460,7 +1553,11 @@ async function getDubGenres(kind?: 'series' | 'movie'): Promise<DubGenreStat[]> 
 async function getDubOverview(): Promise<DubOverviewResponse | null> {
   try {
     return await fetchWithCache('dub_overview', () =>
-      requestJson<DubOverviewResponse>(`${WEB_API}/dub/overview`)
+      withWebsiteFallback<DubOverviewResponse>(
+        () => requestJson<DubOverviewResponse>(`${WEB_API}/dub/overview`),
+        () => directDubOverview(),
+        (value) => !!value && Array.isArray(value.languages)
+      )
     );
   } catch {
     return null;
@@ -1653,8 +1750,22 @@ async function getCustomLists(userId: string): Promise<any[]> {
 
 /** Moments created by a specific user. */
 async function getMoments(userId: string): Promise<any[]> {
-  const data = await requestJson<{ moments?: any[] }>(buildUrl('/moments', { userId, limit: 20 }));
-  return Array.isArray(data?.moments) ? data.moments : [];
+  return withWebsiteFallback<any[]>(
+    async () => {
+      const data = await requestJson<{ moments?: any[] }>(buildUrl('/moments', { userId, limit: 20 }));
+      return Array.isArray(data?.moments) ? data.moments : [];
+    },
+    async () => {
+      const { rows } = await supabaseSelect<any>('public_zv_moments', {
+        select: '*',
+        userId: `eq.${userId}`,
+        order: 'createdAt.desc',
+        limit: 20,
+      });
+      return rows.map(normalizeMomentRow);
+    },
+    (value) => Array.isArray(value)
+  );
 }
 
 async function getEconomy(): Promise<any> {
@@ -1662,7 +1773,8 @@ async function getEconomy(): Promise<any> {
 }
 
 async function claimDailyLogin(): Promise<any> {
-  return authedGet<any>('/daily-login/claim');
+  // GET is the status endpoint. The actual claim is POST on the server.
+  return authedPost<any>('/daily-login/claim');
 }
 
 async function deleteAccount(): Promise<void> {
@@ -1744,8 +1856,171 @@ async function submitReview(input: {
   await authedPost('/reviews', input);
 }
 
-async function getAchievements(): Promise<any> {
-  return authedGet('/achievements/user');
+async function getAchievements(): Promise<AchievementsResponse> {
+  return authedGet<AchievementsResponse>('/achievements/user');
+}
+
+async function getChatUnreadCount(): Promise<number> {
+  const data = await authedGet<{ count?: number }>('/chat/unread');
+  return data?.count || 0;
+}
+
+async function getDiscoveredReviews(
+  sort: 'top' | 'recent' = 'top',
+  limit = 20
+): Promise<DiscoveredReviewsResponse> {
+  return fetchWithCache(`reviews_discover_${sort}_${limit}`, () =>
+    requestJson<DiscoveredReviewsResponse>(
+      buildUrl('/reviews/discover', { sort, limit })
+    )
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Fanzai-style social surfaces                                        */
+/* ------------------------------------------------------------------ */
+
+async function getConventions(params: {
+  city?: string;
+  state?: string;
+  status?: 'upcoming' | 'ongoing' | 'past' | 'all';
+  month?: number;
+  year?: number;
+} = {}): Promise<ConventionsResponse> {
+  return withWebsiteFallback<ConventionsResponse>(
+    () => requestJson<ConventionsResponse>(buildUrl('/conventions', params)),
+    () => directConventions(params),
+    (value) => !!value && Array.isArray(value.conventions)
+  );
+}
+
+async function getClubs(params: {
+  category?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+} = {}): Promise<ClubsResponse> {
+  return withWebsiteFallback<ClubsResponse>(
+    () => requestJson<ClubsResponse>(buildUrl('/clubs', params)),
+    () => directClubs(params),
+    (value) => !!value && Array.isArray(value.clubs)
+  );
+}
+
+async function getMyClubs(): Promise<ClubsResponse> {
+  return authedGet<ClubsResponse>('/clubs/my');
+}
+
+async function getClubDetail(id: string): Promise<ClubDetailResponse> {
+  return withWebsiteFallback<ClubDetailResponse>(
+    () => requestJson<ClubDetailResponse>(buildUrl(`/clubs/${encodeURIComponent(id)}`)),
+    () => directClubDetail(id),
+    (value) => !!value?.club?.id
+  );
+}
+
+async function joinClub(id: string): Promise<void> {
+  await authedPost(`/clubs/${encodeURIComponent(id)}/join`);
+}
+
+async function leaveClub(id: string): Promise<void> {
+  await authedPost(`/clubs/${encodeURIComponent(id)}/join`, undefined, 'DELETE');
+}
+
+async function createClub(input: {
+  name: string;
+  description?: string;
+  category: string;
+  isPrivate?: boolean;
+  icon?: string;
+  coverImage?: string;
+  rules?: string;
+}): Promise<{ club: import('../types').ClubSummary }> {
+  return authedPost('/clubs', input);
+}
+
+async function createClubPost(
+  clubId: string,
+  input: { title: string; content: string; image?: string }
+): Promise<void> {
+  await authedPost(`/clubs/${encodeURIComponent(clubId)}/posts`, input);
+}
+
+async function createClubPoll(
+  clubId: string,
+  input: { title: string; description?: string; options: string[]; endsAt?: string }
+): Promise<void> {
+  await authedPost(`/clubs/${encodeURIComponent(clubId)}/polls`, input);
+}
+
+async function voteClubPoll(clubId: string, pollId: string, optionId: string): Promise<void> {
+  await authedPost(`/clubs/${encodeURIComponent(clubId)}/polls/${encodeURIComponent(pollId)}/vote`, {
+    optionId,
+  });
+}
+
+async function addClubReel(
+  clubId: string,
+  input: { videoUrl: string; thumbnailUrl?: string; caption?: string }
+): Promise<void> {
+  await authedPost(`/clubs/${encodeURIComponent(clubId)}/reels`, input);
+}
+
+async function getVibeNearby(scope: {
+  area?: string;
+  city?: string;
+  state?: string;
+} = {}): Promise<VibeNearbyResponse> {
+  return requestJson<VibeNearbyResponse>(buildUrl('/vibe/nearby', scope));
+}
+
+async function getVibeLeaderboard(): Promise<VibeLeaderboardResponse> {
+  return requestJson<VibeLeaderboardResponse>(buildUrl('/vibe/leaderboard'));
+}
+
+async function getVibeCheckIn(): Promise<VibeCheckInResponse> {
+  return authedGet<VibeCheckInResponse>('/vibe/checkin');
+}
+
+async function setVibeCheckIn(input: {
+  area: string;
+  city: string;
+  state: string;
+  mediaId: number;
+  mediaTitle: string;
+  mediaImage?: string | null;
+}): Promise<VibeCheckInResponse> {
+  return authedPost<VibeCheckInResponse>('/vibe/checkin', input);
+}
+
+async function getVibeLive(): Promise<VibeLiveResponse> {
+  return requestJson<VibeLiveResponse>(buildUrl('/vibe/live'));
+}
+
+async function shareVibeLive(input: {
+  lat: number;
+  lng: number;
+  accuracy?: number | null;
+  area?: string | null;
+  city?: string | null;
+  state?: string | null;
+  mediaId: number;
+  mediaTitle: string;
+  mediaImage?: string | null;
+}): Promise<VibeLiveShareResponse> {
+  return authedPost<VibeLiveShareResponse>('/vibe/live', input);
+}
+
+async function stopVibeLive(): Promise<{ ok: boolean }> {
+  return authedPost<{ ok: boolean }>('/vibe/live', undefined, 'DELETE');
+}
+
+async function getSpinStatus(): Promise<SpinStatus> {
+  return authedGet<SpinStatus>('/spin');
+}
+
+async function spinWheel(): Promise<SpinResult> {
+  return authedPost<SpinResult>('/spin');
 }
 
 /* ------------------------------------------------------------------ */
@@ -1753,10 +2028,14 @@ async function getAchievements(): Promise<any> {
 /* ------------------------------------------------------------------ */
 
 async function getForumCategories(): Promise<ForumCategory[]> {
-  const data = await requestJson<{ categories: ForumCategory[] }>(
-    `${WEB_API}/forum/categories`
+  return withWebsiteFallback<ForumCategory[]>(
+    async () => {
+      const data = await requestJson<{ categories: ForumCategory[] }>(`${WEB_API}/forum/categories`);
+      return data?.categories || [];
+    },
+    directForumCategories,
+    (value) => Array.isArray(value)
   );
-  return data?.categories || [];
 }
 
 async function getForumThreads(params: {
@@ -1767,38 +2046,50 @@ async function getForumThreads(params: {
   sort?: 'recent' | 'popular' | 'top';
   search?: string;
 }): Promise<{ threads: ForumThread[]; total: number; page: number; limit: number }> {
-  const data = await requestJson<any>(
-    buildUrl('/forum/threads', {
-      category: params.category,
-      animeId: params.animeId,
-      page: params.page || 1,
-      limit: params.limit || 20,
-      sort: params.sort || 'recent',
-      search: params.search,
-    })
+  return withWebsiteFallback(
+    async () => {
+      const data = await requestJson<any>(
+        buildUrl('/forum/threads', {
+          category: params.category,
+          animeId: params.animeId,
+          page: params.page || 1,
+          limit: params.limit || 20,
+          sort: params.sort || 'recent',
+          search: params.search,
+        })
+      );
+      return {
+        threads: data?.threads || [],
+        total: data?.total || 0,
+        page: data?.page || 1,
+        limit: data?.limit || 20,
+      };
+    },
+    () => directForumThreads(params),
+    (value) => !!value && Array.isArray(value.threads)
   );
-  return {
-    threads: data?.threads || [],
-    total: data?.total || 0,
-    page: data?.page || 1,
-    limit: data?.limit || 20,
-  };
 }
 
 async function getForumThread(
   id: string,
   page = 1
 ): Promise<{ thread: ForumThread; posts: ForumPost[]; total: number; page: number; limit: number }> {
-  const data = await requestJson<any>(
-    buildUrl(`/forum/threads/${encodeURIComponent(id)}`, { page, limit: 50 })
+  return withWebsiteFallback(
+    async () => {
+      const data = await requestJson<any>(
+        buildUrl(`/forum/threads/${encodeURIComponent(id)}`, { page, limit: 50 })
+      );
+      return {
+        thread: data?.thread,
+        posts: data?.posts || [],
+        total: data?.total || 0,
+        page: data?.page || 1,
+        limit: data?.limit || 50,
+      };
+    },
+    () => directForumThread(id, page),
+    (value) => !!value?.thread?.id && Array.isArray(value.posts)
   );
-  return {
-    thread: data?.thread,
-    posts: data?.posts || [],
-    total: data?.total || 0,
-    page: data?.page || 1,
-    limit: data?.limit || 50,
-  };
 }
 
 async function createForumThread(input: {
@@ -1934,12 +2225,83 @@ async function getLeaderboard(limit = 50, offset = 0): Promise<import('../types'
 }
 
 async function getNews(type = 'all', period = 'all'): Promise<import('../types').NewsItem[]> {
-  return fetchWithCache(`news_${type}_${period}`, async () => {
-    const data = await requestJson<{ news: import('../types').NewsItem[] }>(
-      buildUrl('/news', { type, period })
-    );
-    return data?.news || [];
+  const key = `news_${type}_${period}`;
+  try {
+    return await fetchWithCache(key, async () => {
+      const data = await requestJson<{ news: import('../types').NewsItem[] }>(
+        buildUrl('/news', { type, period })
+      );
+      return data?.news || [];
+    });
+  } catch {
+    const stale = await cacheGet<import('../types').NewsItem[]>(key, STALE_CACHE_TTL_MS);
+    return stale ?? [];
+  }
+}
+
+/** Public comment list for a feed post; used by the social spotlight sheet. */
+async function getPostComments(
+  postId: string
+): Promise<import('../types').PostCommentsResponse> {
+  return withWebsiteFallback<import('../types').PostCommentsResponse>(
+    async () => {
+      const data = await requestJson<any>(buildUrl('/comments', { postId }));
+      return { comments: Array.isArray(data?.comments) ? data.comments : [] };
+    },
+    () => directPostComments(postId),
+    (value) => Array.isArray(value?.comments)
+  );
+}
+
+/** Requires a signed-in session; returns the freshly created comment. */
+async function postPostComment(
+  postId: string,
+  content: string
+): Promise<import('../types').PostComment> {
+  const data = await authedPost<{ comment?: import('../types').PostComment }>('/comments', {
+    postId,
+    content,
   });
+  if (!data?.comment) throw new Error('Comment was not saved');
+  return data.comment;
+}
+
+/** Anime movie listings and collections published by the website. */
+function bundledTheatricalResponse(
+  options: { status?: 'released' | 'upcoming' | 'all'; year?: number; search?: string } = {}
+): import('../types').TheatricalReleasesResponse {
+  let releases = [...(BUNDLED_THEATRICAL_RELEASES as any[])];
+  if (options.status === 'released') releases = releases.filter((r) => r.status === 'released');
+  else if (options.status === 'upcoming') releases = releases.filter((r) => r.status === 'upcoming');
+  if (options.year && String(options.year) !== 'All') releases = releases.filter((r) => r.releaseYear === Number(options.year));
+  if (options.search) {
+    const q = options.search.toLowerCase();
+    releases = releases.filter((r) => String(r.title || '').toLowerCase().includes(q) || String(r.displayTitle || '').toLowerCase().includes(q));
+  }
+  return {
+    releases: releases as any,
+    stats: { totalReleases: BUNDLED_THEATRICAL_RELEASES.length, lastUpdated: new Date().toISOString().slice(0, 10) } as any,
+    total: releases.length,
+  };
+}
+
+async function getTheatricalReleases(
+  options: { status?: 'released' | 'upcoming' | 'all'; year?: number; search?: string } = {}
+): Promise<import('../types').TheatricalReleasesResponse> {
+  const key = `theatrical_${options.status || 'all'}_${options.year || 'any'}_${options.search || ''}`;
+  try {
+    return await fetchWithCache(key, () =>
+      requestJson<import('../types').TheatricalReleasesResponse>(
+        buildUrl('/theatrical-releases', {
+          status: options.status,
+          year: options.year,
+          search: options.search,
+        })
+      )
+    );
+  } catch {
+    return bundledTheatricalResponse(options);
+  }
 }
 
 async function getPolls(
@@ -1947,15 +2309,21 @@ async function getPolls(
   perPage = 20,
   activeOnly = false
 ): Promise<import('../types').PollsResponse> {
-  const data = await requestJson<any>(
-    buildUrl('/polls', { page, perPage, active: activeOnly ? 'true' : undefined })
+  return withWebsiteFallback<import('../types').PollsResponse>(
+    async () => {
+      const data = await requestJson<any>(
+        buildUrl('/polls', { page, perPage, active: activeOnly ? 'true' : undefined })
+      );
+      return {
+        polls: data?.polls || [],
+        total: data?.total || 0,
+        page: data?.page || page,
+        perPage: data?.perPage || perPage,
+      };
+    },
+    () => directPolls(page, perPage, activeOnly),
+    (value) => Array.isArray(value?.polls)
   );
-  return {
-    polls: data?.polls || [],
-    total: data?.total || 0,
-    page: data?.page || page,
-    perPage: data?.perPage || perPage,
-  };
 }
 
 async function votePoll(pollId: string, optionId: string): Promise<import('../types').PollItem> {
@@ -2022,14 +2390,23 @@ async function getOSTs(params: {
   page?: number;
   limit?: number;
 }): Promise<import('../types').OSTResponse> {
-  return requestJson<import('../types').OSTResponse>(
-    buildUrl('/ost', {
-      search: params.search,
-      type: params.type,
-      page: params.page ?? 1,
-      limit: params.limit ?? 30,
-    })
-  );
+  const page = params.page ?? 1;
+  const limit = params.limit ?? 30;
+  const key = `ost_${params.search || ''}_${params.type || ''}_${page}_${limit}`;
+  try {
+    return await fetchWithCache(key, () =>
+      requestJson<import('../types').OSTResponse>(
+        buildUrl('/ost', {
+          search: params.search,
+          type: params.type,
+          page,
+          limit,
+        })
+      )
+    );
+  } catch {
+    return getBundledOSTResponse(params.search, params.type, page, limit) as import('../types').OSTResponse;
+  }
 }
 
 async function getWallpapers(params: {
@@ -2039,14 +2416,18 @@ async function getWallpapers(params: {
   page?: number;
   perPage?: number;
 }): Promise<import('../types').WallpapersResponse> {
-  return requestJson<import('../types').WallpapersResponse>(
-    buildUrl('/wallpapers', {
-      sort: params.sort || 'popular',
-      category: params.category,
-      search: params.search,
-      page: params.page ?? 1,
-      perPage: params.perPage ?? 24,
-    })
+  return withWebsiteFallback<import('../types').WallpapersResponse>(
+    () => requestJson<import('../types').WallpapersResponse>(
+      buildUrl('/wallpapers', {
+        sort: params.sort || 'popular',
+        category: params.category,
+        search: params.search,
+        page: params.page ?? 1,
+        perPage: params.perPage ?? 24,
+      })
+    ),
+    () => directWallpapers(params),
+    (value) => Array.isArray(value?.items)
   );
 }
 
@@ -2101,24 +2482,30 @@ async function getReels(
   options: { following?: boolean; username?: string } = {}
 ): Promise<import('../types').ReelsResponse> {
   const key = `reels_${page}_${limit}_${sort}_${options.following ? 'f' : 'a'}_${options.username || ''}`;
-  return fetchWithCache(key, async () => {
-    const data = await requestJson<any>(
-      buildUrl('/reels', {
-        page,
-        limit,
-        sort,
-        ...(options.following ? { following: 1 } : {}),
-        ...(options.username ? { username: options.username } : {}),
-      }),
-      { headers: await authHeader() }
-    );
-    return {
-      reels: data?.reels || [],
-      hasMore: !!data?.hasMore,
-      nextCursor: data?.nextCursor ?? null,
-      page,
-    };
-  });
+  return fetchWithCache(key, () =>
+    withWebsiteFallback<import('../types').ReelsResponse>(
+      async () => {
+        const data = await requestJson<any>(
+          buildUrl('/reels', {
+            page,
+            limit,
+            sort,
+            ...(options.following ? { following: 1 } : {}),
+            ...(options.username ? { username: options.username } : {}),
+          }),
+          { headers: await authHeader() }
+        );
+        return {
+          reels: data?.reels || [],
+          hasMore: !!data?.hasMore,
+          nextCursor: data?.nextCursor ?? null,
+          page,
+        };
+      },
+      () => directReels(page, limit, sort, options),
+      (value) => Array.isArray(value?.reels)
+    )
+  );
 }
 
 /** Follows (or unfollows) a creator. Returns the new state. */
@@ -2160,7 +2547,11 @@ async function getHotEpisodes(days = 7, limit = 12): Promise<import('../types').
 }
 
 async function getReelComments(id: string): Promise<any> {
-  return requestJson<any>(`${WEB_API}/reels/${encodeURIComponent(id)}/comments`);
+  return withWebsiteFallback<any>(
+    () => requestJson<any>(`${WEB_API}/reels/${encodeURIComponent(id)}/comments`),
+    () => directReelComments(id),
+    (value) => Array.isArray(value?.comments)
+  );
 }
 
 async function postReelComment(id: string, content: string): Promise<any> {
@@ -2280,6 +2671,8 @@ async function createWatchParty(input: {
   mediaImage?: string | null;
   coverImage?: string | null;
   clubId?: string;
+  videoUrl?: string | null;
+  videoType?: string | null;
 }): Promise<WatchParty> {
   const data = await authedPost<{ party: WatchParty }>('/watch-party', input);
   return data.party;
@@ -2316,27 +2709,16 @@ async function searchWatchPartyAnime(q: string): Promise<WatchPartySearchResult[
 }
 
 /**
- * Party chat lives in the shared activity feed: every message is an Activity
- * row whose text starts with `[PARTY:<id>]`. Reading the latest 50 rows and
- * filtering client-side mirrors the web room exactly and needs no new schema.
+ * Party chat is stored in the shared activity feed as `[PARTY:<id>] message`.
+ * The room-scoped route reads those rows directly, so messages no longer vanish
+ * when the user follows people or the global feed rotates past 50 rows.
  */
 async function getWatchPartyMessages(id: string): Promise<WatchPartyMessage[]> {
-  const data = await requestJson<{ activities?: any[] }>(
-    buildUrl('/activity', { limit: '50' }),
+  const data = await requestJson<{ messages?: WatchPartyMessage[] }>(
+    buildUrl(`/watch-party/${encodeURIComponent(id)}/messages`, { t: String(Date.now()) }),
     { headers: await authHeader() }
   );
-  const tag = `[PARTY:${id}]`;
-  return (data?.activities || [])
-    .filter((a) => typeof a?.message === 'string' && a.message.startsWith(tag))
-    .map((a) => ({
-      id: String(a.id),
-      userId: a.userId || a.user?.id || null,
-      username: a.user?.username || 'Fan',
-      avatar: a.user?.avatar || null,
-      message: String(a.message).slice(tag.length).trim(),
-      createdAt: a.createdAt,
-    }))
-    .reverse();
+  return data?.messages || [];
 }
 
 /* ------------------------------------------------------------------ */
@@ -2418,11 +2800,729 @@ async function toggleMangaChapter(input: {
 }
 
 /* ------------------------------------------------------------------ */
+/* Direct public-read mappers (used only when zyverse.in is down)      */
+/* ------------------------------------------------------------------ */
+
+const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** PostgREST array-contains literal; quotes values that contain spaces. */
+function pgArrayContains(value: string): string {
+  return `cs.{${JSON.stringify(value)}}`;
+}
+
+function dubCatalogOrder(sort?: string): string {
+  switch (sort) {
+    case 'title':
+      return 'title.asc';
+    case 'rating':
+      return 'rating.desc.nullslast,title.asc';
+    case 'year':
+      return 'year.desc.nullslast,title.asc';
+    default:
+      return 'lastModified.desc.nullslast,updatedAt.desc';
+  }
+}
+
+interface DubCatalogRow {
+  id: string;
+  source: string;
+  sourceUrl: string;
+  slug: string;
+  title: string;
+  kind: string;
+  posterUrl: string | null;
+  languages: string[] | null;
+  genres: string[] | null;
+  season: string | null;
+  episodeInfo: string | null;
+  description: string | null;
+  year: number | null;
+  rating: number | null;
+  lastModified: string | null;
+  updatedAt: string | null;
+}
+
+const DUB_CATALOG_SELECT = [
+  'id', 'source', 'sourceUrl', 'slug', 'title', 'kind', 'posterUrl',
+  'languages', 'genres', 'season', 'episodeInfo', 'description', 'year',
+  'rating', 'lastModified', 'updatedAt',
+].join(',');
+
+async function directDubCatalog(query: DubCatalogQuery): Promise<DubCatalogResponse> {
+  const page = Math.max(1, Math.floor(query.page ?? 1));
+  const limit = Math.max(1, Math.min(Math.floor(query.limit ?? 24), 60));
+  const params: Record<string, string | number | undefined> = {
+    select: DUB_CATALOG_SELECT,
+    kind: query.kind === 'series' || query.kind === 'movie' ? `eq.${query.kind}` : undefined,
+    source: query.source || undefined,
+    order: dubCatalogOrder(query.sort),
+    limit,
+    offset: (page - 1) * limit,
+  };
+  if (query.language) params.languages = pgArrayContains(query.language);
+  if (query.genre) params.genres = pgArrayContains(query.genre);
+  const q = query.q?.trim();
+  if (q) params.title = `ilike.*${q}*`;
+
+  const { rows, total } = await supabaseSelect<DubCatalogRow>('public_zv_dub_catalog', params, {
+    count: true,
+  });
+  const items = rows.map((row) => ({
+    id: row.id,
+    source: row.source,
+    sourceName: 'Dub Hub',
+    sourceUrl: row.sourceUrl,
+    slug: row.slug,
+    title: row.title,
+    kind: row.kind,
+    posterUrl: row.posterUrl ?? null,
+    languages: Array.isArray(row.languages) ? row.languages : [],
+    genres: Array.isArray(row.genres) ? row.genres : [],
+    season: row.season ?? null,
+    episodeInfo: row.episodeInfo ?? null,
+    description: row.description ?? null,
+    year: row.year ?? null,
+    rating: row.rating ?? null,
+    updatedAt: isoDate(row.updatedAt) ?? new Date().toISOString(),
+    lastModified: isoDate(row.lastModified),
+  }));
+  const count = total ?? items.length;
+  return {
+    success: true,
+    items: await hydrateDubPosters(items),
+    total: count,
+    page,
+    limit,
+    totalPages: Math.max(1, Math.ceil(count / limit)),
+  };
+}
+
+interface DubScheduleRow {
+  id: string;
+  source: string;
+  title: string;
+  posterUrl: string | null;
+  season: string | null;
+  episodeInfo: string | null;
+  languages: string[] | null;
+  dayLabel: string | null;
+  timeLabel: string | null;
+  releaseAt: string | null;
+  sourceUrl: string;
+}
+
+async function directDubWeeklySchedule(): Promise<DubScheduleListResponse> {
+  const { rows } = await supabaseSelect<DubScheduleRow>('public_zv_dub_schedule', {
+    select: 'id,source,title,posterUrl,season,episodeInfo,languages,dayLabel,timeLabel,releaseAt,sourceUrl',
+    order: 'releaseAt.asc.nullslast,title.asc',
+    limit: 400,
+  });
+
+  const items = rows.map((row) => ({
+    id: row.id,
+    source: row.source,
+    sourceName: 'Dub Hub',
+    title: row.title,
+    posterUrl: row.posterUrl ?? null,
+    season: row.season ?? null,
+    episodeInfo: row.episodeInfo ?? null,
+    languages: Array.isArray(row.languages) ? row.languages : [],
+    dayLabel: row.dayLabel ?? null,
+    timeLabel: row.timeLabel ?? null,
+    releaseAt: isoDate(row.releaseAt),
+    sourceUrl: row.sourceUrl,
+  }));
+
+  const order = [...WEEK_DAYS, 'Daily'];
+  const groups = order
+    .map((day) => ({ day, items: items.filter((item) => item.dayLabel === day) }))
+    .filter((group) => group.items.length > 0);
+  const unscheduled = items.filter(
+    (item) => !item.dayLabel || !order.includes(item.dayLabel)
+  );
+  const hydratedGroups = await Promise.all(
+    groups.map(async (group) => ({
+      day: group.day,
+      items: await hydrateDubPosters(group.items),
+    }))
+  );
+  const hydratedUnscheduled = await hydrateDubPosters(unscheduled);
+
+  return {
+    success: true,
+    total: items.length,
+    days: WEEK_DAYS,
+    groups: hydratedGroups,
+    unscheduled: hydratedUnscheduled,
+  };
+}
+
+async function directDubLanguages(): Promise<DubLanguageStat[]> {
+  const { rows } = await supabaseSelect<DubLanguageStat>('public_zv_dub_languages', {
+    select: 'language,slug,total,series,movies',
+    limit: 100,
+  });
+  return rows;
+}
+
+async function directDubGenres(): Promise<DubGenreStat[]> {
+  const { rows } = await supabaseSelect<DubGenreStat>('public_zv_dub_genres', {
+    select: 'genre,slug,total,series,movies',
+    limit: 100,
+  });
+  return rows;
+}
+
+async function directDubOverview(): Promise<DubOverviewResponse> {
+  const [stats, languages, genres] = await Promise.all([
+    supabaseSelect<{
+      total: number;
+      series: number;
+      movies: number;
+      scheduleCount: number;
+      languageCount: number;
+      updatedAt: string | null;
+    }>('public_zv_dub_stats', { select: '*', limit: 1 }),
+    directDubLanguages(),
+    directDubGenres(),
+  ]);
+  const row = stats.rows[0];
+  if (!row) throw new Error('No dub stats');
+  return {
+    success: true,
+    total: Number(row.total) || 0,
+    series: Number(row.series) || 0,
+    movies: Number(row.movies) || 0,
+    scheduleCount: Number(row.scheduleCount) || 0,
+    languageCount: Number(row.languageCount) || languages.length,
+    languages,
+    sources: [],
+    genres,
+    updatedAt: isoDate(row.updatedAt),
+    schedule: { days: WEEK_DAYS, endpoint: '/api/dub/schedule' },
+  };
+}
+
+interface PublicPostRow {
+  id: string;
+  userId: string;
+  authorUsername: string;
+  authorAvatar: string | null;
+  title: string | null;
+  content: string | null;
+  type: string;
+  mediaId: number | null;
+  image: string | null;
+  createdAt: string | null;
+  commentCount: number | null;
+}
+
+async function directFeed(mode: string, limit: number): Promise<any> {
+  const take = Math.max(6, Math.min(limit || 20, 40));
+  const { rows } = await supabaseSelect<PublicPostRow>('public_zv_posts', {
+    select:
+      'id,userId,authorUsername,authorAvatar,title,content,type,mediaId,image,createdAt,commentCount',
+    order: 'createdAt.desc',
+    limit: take,
+  });
+  const items = rows.map((row) => ({
+    id: row.id,
+    type: row.type === 'HOT_TAKE' ? 'HOT_TAKE' : 'POST',
+    title: row.title || '',
+    body: row.content ?? null,
+    image: row.image ?? null,
+    href: `/posts/${row.id}`,
+    author: {
+      id: row.userId,
+      username: row.authorUsername,
+      avatar: row.authorAvatar ?? null,
+    },
+    createdAt: isoDate(row.createdAt) ?? String(row.createdAt ?? ''),
+    score: 0,
+    engagement: Number(row.commentCount) || 0,
+    likes: 0,
+    views: 0,
+    mediaId: row.mediaId ?? null,
+    likedByMe: false,
+  }));
+  return { items, nextCursor: null, hasNextPage: false, mode };
+}
+
+async function directProfile(username: string): Promise<any> {
+  const { rows } = await supabaseSelect<any>('public_zv_profiles', {
+    select: '*',
+    username: `eq.${username}`,
+    limit: 1,
+  });
+  const row = rows[0];
+  if (!row) throw new Error('User not found');
+  const activities = Array.isArray(row.activities)
+    ? row.activities.map((activity: any) => ({
+        ...activity,
+        createdAt: isoDate(activity?.createdAt) ?? activity?.createdAt ?? '',
+      }))
+    : [];
+  return {
+    ...row,
+    createdAt: isoDate(row.createdAt) ?? row.createdAt ?? '',
+    activities,
+    isSelf: false,
+    isFollowing: false,
+    friendStatus: null,
+    viewerId: null,
+  };
+}
+
+async function directCommunityProgress(limit: number): Promise<any[]> {
+  const { rows } = await supabaseSelect<any>('public_zv_community_progress', {
+    select: 'id,mediaId,episode,title,watchedAt,user',
+    order: 'watchedAt.desc',
+    limit: Math.max(1, Math.min(limit || 12, 40)),
+  });
+  return rows.map((row) => ({
+    ...row,
+    watchedAt: isoDate(row.watchedAt) ?? row.watchedAt ?? '',
+  }));
+}
+
+function normalizeMomentRow(row: any): any {
+  return {
+    ...row,
+    createdAt: isoDate(row?.createdAt) ?? row?.createdAt ?? '',
+    updatedAt: isoDate(row?.updatedAt) ?? row?.updatedAt ?? '',
+  };
+}
+
+async function directPostComments(postId: string): Promise<import('../types').PostCommentsResponse> {
+  const { rows } = await supabaseSelect<any>('public_zv_comments', {
+    select: 'id,postId,userId,content,createdAt,author',
+    postId: `eq.${postId}`,
+    order: 'createdAt.asc',
+    limit: 200,
+  });
+  return {
+    comments: rows.map((row) => ({
+      id: String(row.id),
+      content: String(row.content ?? ''),
+      createdAt: isoDate(row.createdAt) ?? String(row.createdAt ?? ''),
+      author: row.author || null,
+    })),
+  };
+}
+
+async function directPolls(page = 1, perPage = 20, activeOnly = false): Promise<import('../types').PollsResponse> {
+  const safePage = Math.max(1, Math.floor(page || 1));
+  const safePerPage = Math.max(1, Math.min(Math.floor(perPage || 20), 50));
+  const params: Record<string, string | number | boolean | undefined> = {
+    select: 'id,title,description,createdById,isActive,endsAt,createdAt,updatedAt,options,createdBy,_count',
+    order: 'createdAt.desc',
+    limit: safePerPage,
+    offset: (safePage - 1) * safePerPage,
+  };
+  if (activeOnly) params.isActive = 'eq.true';
+  const { rows, total } = await supabaseSelect<any>('public_zv_polls', params, { count: true });
+  return {
+    polls: rows.map((row) => ({
+      ...row,
+      createdAt: isoDate(row.createdAt) ?? row.createdAt ?? undefined,
+      endsAt: isoDate(row.endsAt),
+      userVote: null,
+    })),
+    total: total ?? rows.length,
+    page: safePage,
+    perPage: safePerPage,
+  };
+}
+
+async function directWallpapers(params: {
+  sort?: 'recent' | 'popular' | 'downloads';
+  category?: string;
+  search?: string;
+  page?: number;
+  perPage?: number;
+}): Promise<import('../types').WallpapersResponse> {
+  const page = Math.max(1, Math.floor(params.page ?? 1));
+  const perPage = Math.max(1, Math.min(Math.floor(params.perPage ?? 24), 100));
+  const order =
+    params.sort === 'downloads' ? 'downloads.desc'
+    : params.sort === 'recent' ? 'createdAt.desc'
+    : 'likes.desc';
+  const query: Record<string, string | number | boolean | undefined> = {
+    select: 'id,title,imageUrl,thumbnailUrl,animeTitle,resolution,category,tags,likes,downloads',
+    order,
+    limit: perPage,
+    offset: (page - 1) * perPage,
+  };
+  if (params.category) query.category = `eq.${params.category}`;
+  const search = params.search?.trim();
+  if (search) {
+    const pattern = `*${search}*`;
+    query.or = `(title.ilike.${pattern},animeTitle.ilike.${pattern},tags.ilike.${pattern})`;
+  }
+  const { rows, total } = await supabaseSelect<any>('public_zv_wallpapers', query, { count: true });
+  const count = total ?? rows.length;
+  return {
+    items: rows.map((row) => ({
+      id: String(row.id),
+      title: String(row.title ?? ''),
+      imageUrl: String(row.imageUrl ?? ''),
+      thumbnailUrl: row.thumbnailUrl ?? null,
+      animeTitle: row.animeTitle ?? null,
+      resolution: row.resolution ?? null,
+      category: row.category ?? null,
+      tags: row.tags ?? null,
+      likes: Number(row.likes) || 0,
+      downloads: Number(row.downloads) || 0,
+    })),
+    total: count,
+    page,
+    hasNextPage: page * perPage < count,
+  };
+}
+
+function normalizeForumThread(row: any): ForumThread {
+  return {
+    ...row,
+    createdAt: isoDate(row?.createdAt) ?? String(row?.createdAt ?? ''),
+    updatedAt: isoDate(row?.updatedAt) ?? undefined,
+  } as ForumThread;
+}
+
+function normalizeForumPost(row: any): ForumPost {
+  return {
+    ...row,
+    createdAt: isoDate(row?.createdAt) ?? String(row?.createdAt ?? ''),
+  } as ForumPost;
+}
+
+async function directForumCategories(): Promise<ForumCategory[]> {
+  const { rows } = await supabaseSelect<any>('public_zv_forum_categories', {
+    select: 'id,name,slug,description,sortOrder,threadCount',
+    order: 'sortOrder.asc',
+    limit: 500,
+  });
+  return rows as ForumCategory[];
+}
+
+async function directForumThreads(params: {
+  category?: string;
+  animeId?: number;
+  page?: number;
+  limit?: number;
+  sort?: 'recent' | 'popular' | 'top';
+  search?: string;
+}): Promise<{ threads: ForumThread[]; total: number; page: number; limit: number }> {
+  const page = Math.max(1, Math.floor(params.page ?? 1));
+  const limit = Math.max(1, Math.min(Math.floor(params.limit ?? 20), 50));
+  const order =
+    params.sort === 'popular' ? 'isPinned.desc,viewCount.desc,createdAt.desc'
+    : params.sort === 'top' ? 'isPinned.desc,postCount.desc,createdAt.desc'
+    : 'isPinned.desc,createdAt.desc';
+  const query: Record<string, string | number | boolean | undefined> = {
+    select: '*',
+    order,
+    limit,
+    offset: (page - 1) * limit,
+  };
+  if (params.category) query.categorySlug = `eq.${params.category}`;
+  if (params.animeId) query.animeId = `eq.${params.animeId}`;
+  const search = params.search?.trim();
+  if (search) query.title = `ilike.*${search}*`;
+  const { rows, total } = await supabaseSelect<any>('public_zv_forum_threads', query, { count: true });
+  return {
+    threads: rows.map(normalizeForumThread),
+    total: total ?? rows.length,
+    page,
+    limit,
+  };
+}
+
+async function directForumThread(
+  id: string,
+  page = 1
+): Promise<{ thread: ForumThread; posts: ForumPost[]; total: number; page: number; limit: number }> {
+  const limit = 50;
+  const safePage = Math.max(1, Math.floor(page || 1));
+  const [threadRes, postsRes] = await Promise.all([
+    supabaseSelect<any>('public_zv_forum_threads', { select: '*', id: `eq.${id}`, limit: 1 }),
+    supabaseSelect<any>('public_zv_forum_posts', {
+      select: 'id,threadId,content,createdAt,updatedAt,user,_count',
+      threadId: `eq.${id}`,
+      order: 'createdAt.asc',
+      limit,
+      offset: (safePage - 1) * limit,
+    }, { count: true }),
+  ]);
+  const thread = threadRes.rows[0];
+  if (!thread) throw new Error('Thread not found');
+  return {
+    thread: normalizeForumThread(thread),
+    posts: postsRes.rows.map(normalizeForumPost),
+    total: postsRes.total ?? postsRes.rows.length,
+    page: safePage,
+    limit,
+  };
+}
+
+function normalizeClubSummary(row: any): any {
+  return {
+    ...row,
+    createdAt: isoDate(row?.createdAt) ?? row?.createdAt ?? undefined,
+    updatedAt: isoDate(row?.updatedAt) ?? row?.updatedAt ?? undefined,
+  };
+}
+
+async function directClubs(params: {
+  category?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+} = {}): Promise<ClubsResponse> {
+  const page = Math.max(1, Math.floor(params.page ?? 1));
+  const limit = Math.max(1, Math.min(Math.floor(params.limit ?? 20), 50));
+  const query: Record<string, string | number | boolean | undefined> = {
+    select: 'id,name,slug,description,rules,coverImage,icon,category,isPrivate,ownerId,memberCount,createdAt,updatedAt,owner,_count',
+    order: 'memberCount.desc,createdAt.desc',
+    limit,
+    offset: (page - 1) * limit,
+  };
+  if (params.category) query.category = `eq.${params.category}`;
+  const search = params.search?.trim();
+  if (search) query.name = `ilike.*${search}*`;
+  const { rows, total } = await supabaseSelect<any>('public_zv_clubs', query, { count: true });
+  return {
+    clubs: rows.map(normalizeClubSummary),
+    total: total ?? rows.length,
+    page,
+    limit,
+  };
+}
+
+async function directClubDetail(id: string): Promise<ClubDetailResponse> {
+  let row: any = null;
+  const byId = await supabaseSelect<any>('public_zv_club_details', { select: '*', id: `eq.${id}`, limit: 1 });
+  row = byId.rows[0] || null;
+  if (!row) {
+    const bySlug = await supabaseSelect<any>('public_zv_club_details', { select: '*', slug: `eq.${id}`, limit: 1 });
+    row = bySlug.rows[0] || null;
+  }
+  if (!row) throw new Error('Club not found');
+  return {
+    club: {
+      ...row,
+      createdAt: isoDate(row.createdAt) ?? row.createdAt ?? undefined,
+      updatedAt: isoDate(row.updatedAt) ?? row.updatedAt ?? undefined,
+      members: Array.isArray(row.members) ? row.members : [],
+      posts: Array.isArray(row.posts) ? row.posts : [],
+      reels: Array.isArray(row.reels) ? row.reels : [],
+      polls: Array.isArray(row.polls) ? row.polls : [],
+      events: Array.isArray(row.events) ? row.events : [],
+      watchParties: Array.isArray(row.watchParties) ? row.watchParties : [],
+    },
+  };
+}
+
+function indiaDateKey(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+function conventionDateKey(value: unknown): string {
+  const text = String(value ?? '');
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  const parsed = isoDate(value);
+  return parsed ? parsed.slice(0, 10) : '';
+}
+
+function computeConventionStatus(row: any, today: string): 'upcoming' | 'ongoing' | 'past' | 'cancelled' {
+  if (String(row?.status) === 'cancelled') return 'cancelled';
+  const start = conventionDateKey(row?.startDate);
+  const end = conventionDateKey(row?.endDate);
+  if (!start || !end) return 'upcoming';
+  if (today < start) return 'upcoming';
+  if (today <= end) return 'ongoing';
+  return 'past';
+}
+
+async function directConventions(params: {
+  city?: string;
+  state?: string;
+  status?: 'upcoming' | 'ongoing' | 'past' | 'all';
+  month?: number;
+  year?: number;
+} = {}): Promise<ConventionsResponse> {
+  const { rows } = await supabaseSelect<any>('public_zv_conventions', {
+    select: 'id,name,shortName,city,state,venue,startDate,endDate,website,ticketUrl,image,description,estimatedAttendance,status,organizers,tags,createdAt,updatedAt',
+    order: 'startDate.asc',
+    limit: 500,
+  });
+  const today = indiaDateKey();
+  let items = rows.map((row) => ({
+    ...row,
+    startDate: conventionDateKey(row.startDate),
+    endDate: conventionDateKey(row.endDate),
+    status: computeConventionStatus(row, today),
+  }));
+  if (params.city) items = items.filter((c) => String(c.city || '').toLowerCase().includes(String(params.city).toLowerCase()));
+  if (params.state) items = items.filter((c) => String(c.state || '').toLowerCase().includes(String(params.state).toLowerCase()));
+  if (params.status && params.status !== 'all') items = items.filter((c) => c.status === params.status);
+  if (params.month || params.year) {
+    items = items.filter((c) => {
+      const start = String(c.startDate || '');
+      const y = Number(start.slice(0, 4));
+      const m = Number(start.slice(5, 7));
+      if (params.year && y !== params.year) return false;
+      if (params.month && m !== params.month) return false;
+      return true;
+    });
+  }
+  return { conventions: items, total: items.length };
+}
+
+async function directReels(
+  page = 1,
+  limit = 10,
+  sort: 'newest' | 'popular' = 'newest',
+  options: { following?: boolean; username?: string } = {}
+): Promise<import('../types').ReelsResponse> {
+  const safePage = Math.max(1, Math.floor(page || 1));
+  const safeLimit = Math.max(1, Math.min(Math.floor(limit || 10), 30));
+  const order = sort === 'popular' ? 'views.desc,createdAt.desc' : 'createdAt.desc';
+  const query: Record<string, string | number | boolean | undefined> = {
+    select: 'id,videoUrl,thumbnailUrl,caption,duration,views,animeId,animeTitle,createdAt,likesCount,commentsCount,user,username',
+    order,
+    limit: safeLimit,
+    offset: (safePage - 1) * safeLimit,
+  };
+  if (options.username) query.username = `eq.${options.username}`;
+  // "following" feed requires viewer identity; direct public fallback returns empty
+  // rather than leaking unrelated reels as a fake following feed.
+  if (options.following) {
+    return { reels: [], hasMore: false, nextCursor: null, page: safePage };
+  }
+  const { rows, total } = await supabaseSelect<any>('public_zv_reels', query, { count: true });
+  const count = total ?? rows.length;
+  return {
+    reels: rows.map((row) => ({
+      id: String(row.id),
+      videoUrl: String(row.videoUrl ?? ''),
+      thumbnailUrl: row.thumbnailUrl ?? null,
+      caption: row.caption ?? null,
+      duration: Number(row.duration) || 0,
+      views: Number(row.views) || 0,
+      animeId: row.animeId ?? null,
+      animeTitle: row.animeTitle ?? null,
+      createdAt: isoDate(row.createdAt) ?? String(row.createdAt ?? ''),
+      likesCount: Number(row.likesCount) || 0,
+      commentsCount: Number(row.commentsCount) || 0,
+      likedByMe: false,
+      user: row.user || { id: '', username: String(row.username ?? 'user'), avatar: null, followedByMe: false },
+    })),
+    hasMore: safePage * safeLimit < count,
+    nextCursor: null,
+    page: safePage,
+  };
+}
+
+async function directReelComments(id: string): Promise<any> {
+  const { rows } = await supabaseSelect<any>('public_zv_reel_comments', {
+    select: 'id,reelId,userId,content,createdAt,user',
+    reelId: `eq.${id}`,
+    order: 'createdAt.desc',
+    limit: 100,
+  });
+  return {
+    comments: rows.map((row) => ({
+      ...row,
+      createdAt: isoDate(row.createdAt) ?? row.createdAt ?? '',
+    })),
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* Vibe + Anime DNA                                                    */
 /* ------------------------------------------------------------------ */
 
 async function getVibe(): Promise<VibeResponse> {
-  return requestJson<VibeResponse>(buildUrl('/vibe'));
+  return fetchWithCache(
+    'vibe_global',
+    () =>
+      withDirectFallback<VibeResponse>(
+        async () => {
+          const [pulse, titles, rooms] = await Promise.all([
+            supabaseSelect<{
+              fans: number;
+              titles: number;
+              episodes: number;
+              liveRooms: number;
+              inRooms: number;
+            }>('public_zv_vibe_pulse', { select: '*', limit: 1 }),
+            supabaseSelect<{
+              mediaId: number;
+              title: string;
+              image: string | null;
+              fans: number;
+              events: number;
+              lastSeen: string | null;
+            }>('public_zv_vibe_titles', {
+              select: 'mediaId,title,image,fans,events,lastSeen',
+              order: 'fans.desc,events.desc,lastSeen.desc',
+              limit: 12,
+            }),
+            supabaseSelect<{
+              id: string;
+              mediaId: number;
+              title: string;
+              image: string | null;
+              episode: number;
+              members: number;
+            }>('public_zv_vibe_rooms', {
+              select: 'id,mediaId,title,image,episode,members',
+              limit: 50,
+            }),
+          ]);
+          const p = pulse.rows[0];
+          if (!p) throw new Error('No community pulse');
+          return {
+            generatedAt: new Date().toISOString(),
+            windowDays: 7,
+            pulse: {
+              fans: Number(p.fans) || 0,
+              titles: Number(p.titles) || 0,
+              episodes: Number(p.episodes) || 0,
+              liveRooms: Number(p.liveRooms) || 0,
+              inRooms: Number(p.inRooms) || 0,
+            },
+            nowWatching: titles.rows.map((row) => ({
+              mediaId: Number(row.mediaId),
+              title: row.title || `Anime #${row.mediaId}`,
+              image: row.image ?? null,
+              fans: Number(row.fans) || 0,
+              events: Number(row.events) || 0,
+              lastSeen: isoDate(row.lastSeen) ?? undefined,
+            })),
+            liveRooms: rooms.rows.map((row) => ({
+              id: String(row.id),
+              mediaId: Number(row.mediaId),
+              title: row.title || '',
+              image: row.image ?? null,
+              episode: Number(row.episode) || 0,
+              members: Number(row.members) || 0,
+            })),
+          };
+        },
+        () => requestJson<VibeResponse>(buildUrl('/vibe')),
+        (value) => !!value && !!value.pulse
+      ),
+    15 * 60 * 1000
+  );
 }
 
 async function getAnimeDna(username: string): Promise<DnaProfile> {
@@ -2444,6 +3544,10 @@ export interface ChatUserRef {
 
 export interface ChatConversation {
   id: string;
+  kind?: 'DM' | 'GROUP' | string;
+  name?: string | null;
+  createdById?: string | null;
+  participants?: ChatUserRef[];
   createdAt?: string;
   updatedAt?: string;
   otherUser?: ChatUserRef | null;
@@ -2471,7 +3575,9 @@ export interface ChatMessage {
 
 async function getConversations(): Promise<ChatConversation[]> {
   const data = await authedGet<any>('/chat/conversations');
-  return data?.conversations || [];
+  return (data?.conversations || [])
+    .map(normalizeConversation)
+    .filter((item: ChatConversation | null): item is ChatConversation => !!item);
 }
 
 async function getChatMessages(conversationId: string, limit = 50): Promise<ChatMessage[]> {
@@ -2490,7 +3596,30 @@ async function markConversationRead(conversationId: string): Promise<void> {
 
 async function startConversation(recipientId: string): Promise<ChatConversation | null> {
   const data = await authedPost<any>('/chat/conversations', { recipientId });
-  return data?.conversation || null;
+  return normalizeConversation(data?.conversation);
+}
+
+/** Member-only group chat; visible only to participants on the server. */
+async function createChatGroup(name: string, participantIds: string[]): Promise<ChatConversation | null> {
+  const data = await authedPost<any>('/chat/groups', { name, participantIds });
+  return normalizeConversation(data?.conversation);
+}
+
+/** Normalises both the legacy DM shape and the new group shape. */
+function normalizeConversation(raw: any): ChatConversation | null {
+  if (!raw) return null;
+  return {
+    id: String(raw.id),
+    kind: raw.kind === 'GROUP' ? 'GROUP' : 'DM',
+    name: raw.name ?? null,
+    createdById: raw.createdById ?? null,
+    participants: Array.isArray(raw.participants) ? raw.participants : [],
+    otherUser: raw.otherUser ?? null,
+    createdAt: raw.createdAt ? String(raw.createdAt) : undefined,
+    updatedAt: raw.updatedAt ? String(raw.updatedAt) : undefined,
+    lastMessage: raw.lastMessage ?? null,
+    unreadCount: raw.unreadCount ?? 0,
+  };
 }
 
 async function searchUsers(query: string): Promise<ChatUserRef[]> {
@@ -2535,11 +3664,56 @@ async function sendFriendRequest(receiverId: string): Promise<void> {
 }
 
 async function getFeed(mode: 'foryou' | 'following' = 'foryou', limit = 20): Promise<any> {
-  return requestJson<any>(buildUrl('/feed', { mode, limit }));
+  // Bearer-aware: signed-in fans get personalised ranking and liked flags.
+  // When the website is unreachable, the public posts view keeps the feed alive.
+  return withWebsiteFallback(
+    async () =>
+      requestJson<any>(buildUrl('/feed', { mode, limit }), {
+        headers: await authHeader(),
+      }),
+    () => directFeed(mode, limit),
+    (value) => !!value && Array.isArray(value.items)
+  );
+}
+
+/** Public hot take. Stored as a Post with type HOT_TAKE, never on-device only. */
+async function createHotTake(body: string): Promise<any> {
+  const data = await authedPost<any>('/posts', {
+    content: body,
+    type: 'HOT_TAKE',
+    // The server derives a title for HOT_TAKE, so handsets send only the text.
+  });
+  return data?.post || data;
+}
+
+/** Idempotent server like; replaces the old device-only `feed:likes` record. */
+async function setPostLike(postId: string, liked: boolean): Promise<{ liked: boolean; likeCount: number }> {
+  const data = await authedPost<any>(
+    `/posts/${encodeURIComponent(postId)}/like`,
+    undefined,
+    liked ? 'POST' : 'DELETE'
+  );
+  return { liked: !!data?.liked, likeCount: Number(data?.likeCount) || 0 };
+}
+
+/** Public community tracker pulse (recent episode marks with author). */
+async function getCommunityProgress(limit = 12): Promise<any[]> {
+  return withWebsiteFallback<any[]>(
+    async () => {
+      const data = await requestJson<any>(buildUrl('/track/community', { limit }));
+      return Array.isArray(data?.episodes) ? data.episodes : [];
+    },
+    () => directCommunityProgress(limit),
+    (value) => Array.isArray(value)
+  );
 }
 
 async function getPublicProfile(username: string): Promise<any> {
-  return requestJson<any>(buildUrl(`/users/${encodeURIComponent(username)}`));
+  return withWebsiteFallback<any>(
+    () => requestJson<any>(buildUrl(`/users/${encodeURIComponent(username)}`)),
+    () => directProfile(username),
+    (value) => !!value && !!value.username
+  );
 }
 
 async function toggleFollow(followingId: string, follow: boolean): Promise<void> {
@@ -2847,6 +4021,7 @@ export const api = {
   filler: { get: getFiller },
   dubStatus: { get: getDubStatus, check: getAnimeDubStatus },
   dubSchedule: { get: getDubSchedule },
+  theatrical: { list: getTheatricalReleases },
   dub: {
     catalog: getDubCatalog,
     weeklySchedule: getDubWeeklySchedule,
@@ -2860,6 +4035,7 @@ export const api = {
 
   auth: {
     login,
+    loginWithGoogleIdToken,
     register,
     resendVerification,
     logout,
@@ -2889,8 +4065,12 @@ export const api = {
     claimDaily: claimDailyLogin,
     delete: deleteAccount,
   },
-  track: { episode: trackEpisode, untrack: untrackEpisode },
-  reviews: { list: getReviews, submit: submitReview },
+  track: {
+    episode: trackEpisode,
+    untrack: untrackEpisode,
+    community: getCommunityProgress,
+  },
+  reviews: { list: getReviews, submit: submitReview, discover: getDiscoveredReviews },
   achievements: { get: getAchievements },
 
   forum: {
@@ -2914,6 +4094,7 @@ export const api = {
     send: sendChatMessage,
     markRead: markConversationRead,
     start: startConversation,
+    createGroup: createChatGroup,
     searchUsers,
   },
 
@@ -2925,6 +4106,8 @@ export const api = {
   },
 
   feed: { get: getFeed },
+  posts: { create: createHotTake, like: setPostLike },
+  comments: { list: getPostComments, post: postPostComment },
   users: { publicProfile: getPublicProfile },
   follow: toggleFollow,
 
@@ -2946,6 +4129,7 @@ export const api = {
     delete: deleteChatMessage,
     typing: sendTyping,
     messagesWithTyping: getChatMessagesWithTyping,
+    unreadCount: getChatUnreadCount,
   },
 
   fun: {
@@ -2997,6 +4181,31 @@ export const api = {
   },
 
   vibe: { get: getVibe },
+  vibeAround: {
+    nearby: getVibeNearby,
+    leaderboard: getVibeLeaderboard,
+    checkIn: getVibeCheckIn,
+    setCheckIn: setVibeCheckIn,
+  },
+  vibeLive: {
+    list: getVibeLive,
+    share: shareVibeLive,
+    stop: stopVibeLive,
+  },
+  spin: { status: getSpinStatus, play: spinWheel },
+  conventions: { list: getConventions },
+  clubs: {
+    list: getClubs,
+    mine: getMyClubs,
+    detail: getClubDetail,
+    join: joinClub,
+    leave: leaveClub,
+    create: createClub,
+    createPost: createClubPost,
+    createPoll: createClubPoll,
+    votePoll: voteClubPoll,
+    addReel: addClubReel,
+  },
   dna: { get: getAnimeDna },
 
   searchTournamentCharacters,

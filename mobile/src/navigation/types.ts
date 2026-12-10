@@ -92,6 +92,25 @@ export type RootStackParamList = {
     id?: number;
   };
   AllFeatures: undefined;
+  StaticInfo: { page?: string; title?: string };
+  /** Anitally-style discovery hub: airing, upcoming, dubs, news and movies. */
+  Spotlight: undefined;
+  /** One parent page with All Posts / Reels / Text / Community tabs. */
+  SocialSpotlight: undefined;
+  /** Native anime movie box-office board with India + worldwide collections. */
+  MovieBoxOffice: undefined;
+  /** Real comic-con / anime event list from the website database. */
+  Conventions: undefined;
+  ConventionDetail: { id: string; title?: string };
+  /** Server-backed clubs: discover, join, posts, reels, polls and members. */
+  Clubs: undefined;
+  ClubDetail: { id: string; title?: string };
+  /** Watch Together + browser-backed voice rooms. */
+  Rooms: undefined;
+  /** Daily lucky spin backed by the shared economy ledger. */
+  Spin: undefined;
+  /** Full achievements catalogue and progress. */
+  Badges: undefined;
   EpisodePulse: undefined;
   /** WebView is locked to zyverse.in; pass a path, never a third-party URL. */
   Web: { title?: string; path?: string; auth?: boolean };

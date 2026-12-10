@@ -18,8 +18,13 @@ import { useTabBarMetrics } from '../hooks/useTabBarHeight';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../hooks/useTheme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { alpha, auraTint, ink, neon, panel } from '../theme/cinematic';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { api, getCurrentUser } from '../services/api';
+import { getScreenCache } from '../utils/screenCache';
+import { useCachedLoader } from '../hooks/useCachedLoader';
+import { useSocialAuth } from '../hooks/useSocialAuth';
 import { ForumCategory, ForumThread } from '../types';
 import { formatCount, stripMarkdown, timeAgo } from '../utils/helpers';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -27,6 +32,9 @@ import ErrorView from '../components/ErrorView';
 import AdBanner from '../components/AdBanner';
 import FadeInView from '../components/FadeInView';
 import PressableScale from '../components/PressableScale';
+
+const FORUM_CACHE_TTL = 3 * 60_000;
+type ForumBundle = { categories: ForumCategory[]; threads: ForumThread[]; loggedIn: boolean };
 
 /** Social features that pair naturally with forum discussions. */
 const EXPLORE_ITEMS: {
@@ -37,9 +45,11 @@ const EXPLORE_ITEMS: {
   tint: string;
   route: string;
 }[] = [
-  { key: 'messages', icon: '💬', label: 'Messages', sub: 'Chat with other fans', tint: '#22d3ee', route: 'Messages' },
-  { key: 'friends', icon: '🤝', label: 'Friends', sub: 'Find people to follow', tint: '#ec4899', route: 'Friends' },
-  { key: 'watchparty', icon: '👥', label: 'Watch Party', sub: 'Watch anime together', tint: '#38bdf8', route: 'WatchParty' },
+  { key: 'feed', icon: '??', label: 'Post / Feed', sub: 'Share posts & images', tint: '#a78bfa', route: 'Feed' },
+  { key: 'spotlight', icon: '??', label: 'Social Spotlight', sub: 'Reels, posts & drops', tint: '#f472b6', route: 'SocialSpotlight' },
+  { key: 'messages', icon: '??', label: 'Messages', sub: 'Chat with other fans', tint: '#22d3ee', route: 'Messages' },
+  { key: 'friends', icon: '??', label: 'Friends', sub: 'Find people to follow', tint: '#ec4899', route: 'Friends' },
+  { key: 'watchparty', icon: '??', label: 'Watch Party', sub: 'Watch anime together', tint: '#38bdf8', route: 'WatchParty' },
 ];
 
 type SortKey = 'recent' | 'popular' | 'top';
@@ -49,21 +59,59 @@ const SORTS: { key: SortKey; label: string; icon: string }[] = [
   { key: 'top', label: 'Top Rated', icon: '⭐' },
 ];
 
+function InkMarks({ tint, hero = false, foil = false }: { tint: string; hero?: boolean; foil?: boolean }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      <View
+        style={[
+          styles.inkSpine,
+          {
+            backgroundColor: alpha(tint, hero ? 1 : 0.72),
+            width: hero ? panel.spine + 1 : panel.spine,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.inkSlash,
+          hero && styles.heroSlash,
+          {
+            backgroundColor: alpha(ink.line, hero ? 0.72 : 0.38),
+            width: hero ? 58 : 30,
+            transform: [{ rotate: `${panel.slash}deg` }],
+          },
+        ]}
+      />
+      {foil ? (
+        <View
+          style={[
+            styles.foilSlash,
+            { backgroundColor: alpha(tint, 0.85), transform: [{ rotate: `${panel.slash}deg` }] },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 export default function ForumScreen() {
   const insets = useSafeAreaInsets();
   const { tabBarHeight } = useTabBarMetrics();
   const navigation = useNavigation<any>();
   const { colors, isLaunch } = useTheme();
 
-  const [categories, setCategories] = useState<ForumCategory[]>([]);
-  const [threads, setThreads] = useState<ForumThread[]>([]);
+  const { signedIn } = useSocialAuth();
   const [selectedCat, setSelectedCat] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>('recent');
+  const cacheKey = `forum:${sort}:${selectedCat || 'all'}:${signedIn ? 'in' : 'out'}:v1`;
+  const cached = useRef(getScreenCache<ForumBundle>(cacheKey, FORUM_CACHE_TTL)).current;
+  const [categories, setCategories] = useState<ForumCategory[]>(cached?.categories ?? []);
+  const [threads, setThreads] = useState<ForumThread[]>(cached?.threads ?? []);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loggedIn, setLoggedIn] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(cached?.loggedIn ?? false);
 
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeCategory, setComposeCategory] = useState<string | null>(null);
@@ -88,43 +136,46 @@ export default function ForumScreen() {
     ]).start();
   }, [fabScale, headerAnim, reducedMotion]);
 
-  const fetchData = useCallback(async () => {
-    try {
-      setError(null);
-      const [cats, threadPage, user] = await Promise.all([
-        api.forum.categories().catch(() => [] as ForumCategory[]),
-        api.forum.threads({
-          sort,
-          category: selectedCat || undefined,
-          limit: 20,
-        }).catch(() => ({ threads: [] as ForumThread[], total: 0, page: 1, limit: 20 })),
-        getCurrentUser().catch(() => null),
-      ]);
-      setCategories(cats);
-      setThreads(threadPage.threads);
-      setLoggedIn(!!user);
-      if (!composeCategory && cats.length > 0) setComposeCategory(cats[0].id);
-    } catch (e: any) {
-      setError(e?.message || 'Could not load forum discussions');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [sort, selectedCat, composeCategory]);
+  const fetchForum = useCallback(async (): Promise<ForumBundle> => {
+    const [cats, threadPage, user] = await Promise.all([
+      api.forum.categories().catch(() => [] as ForumCategory[]),
+      api.forum.threads({
+        sort,
+        category: selectedCat || undefined,
+        limit: 20,
+      }).catch(() => ({ threads: [] as ForumThread[], total: 0, page: 1, limit: 20 })),
+      getCurrentUser().catch(() => null),
+    ]);
+    return { categories: cats, threads: threadPage.threads, loggedIn: !!user };
+  }, [selectedCat, sort]);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  const loadCached = useCachedLoader<ForumBundle>(cacheKey, fetchForum, FORUM_CACHE_TTL);
 
-  useFocusEffect(
-    useCallback(() => {
-      fetchData();
-    }, [fetchData])
+  const fetchData = useCallback(
+    async (force = false) => {
+      try {
+        setError(null);
+        const { data } = await loadCached(force);
+        setCategories(data.categories);
+        setThreads(data.threads);
+        setLoggedIn(data.loggedIn);
+        if (!composeCategory && data.categories.length > 0) setComposeCategory(data.categories[0].id);
+      } catch (e: any) {
+        setError(e?.message || 'Could not load forum discussions');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [composeCategory, loadCached]
   );
+
+  // Focus fires on first mount too, so there is no duplicate mount fetch.
+  useFocusEffect(useCallback(() => { void fetchData(); }, [fetchData]));
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchData();
+    void fetchData(true);
   };
 
   const runSearch = async () => {
@@ -188,7 +239,7 @@ export default function ForumScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      <AmbientGlow tint={primaryColor} tintAlt="#34d399" intensity={0.8} />
+      <AmbientGlow tint={primaryColor} tintAlt={auraTint(1)} intensity={0.8} />
       <ScrollView
         contentContainerStyle={{ paddingBottom: tabBarHeight + 16 }}
         refreshControl={
@@ -200,10 +251,7 @@ export default function ForumScreen() {
         {/* Animated Forum Header Banner */}
         <Animated.View
           style={[
-            styles.heroHeader,
             {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
               opacity: headerAnim,
               transform: [
                 {
@@ -216,7 +264,16 @@ export default function ForumScreen() {
             },
           ]}
         >
-          <View style={styles.headerTop}>
+          <NeonSurface
+            tint={primaryColor}
+            active
+            style={[
+              styles.heroHeader,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <InkMarks tint={primaryColor} hero foil />
+            <View style={styles.headerTop}>
             <View>
               <View style={styles.liveTagRow}>
                 <View style={[styles.liveDot, { backgroundColor: '#22c55e' }]} />
@@ -265,6 +322,7 @@ export default function ForumScreen() {
               </TouchableOpacity>
             )}
           </View>
+          </NeonSurface>
         </Animated.View>
 
         {/* Explore this feature */}
@@ -275,29 +333,39 @@ export default function ForumScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.exploreRow}
           >
-            {EXPLORE_ITEMS.map((item) => (
-              <PressableScale
+            {EXPLORE_ITEMS.map((item, index) => (
+              <FadeInView
                 key={item.key}
-                accessibilityLabel={`Explore ${item.label}`}
-                onPress={() => navigation.navigate(item.route)}
-                style={[
-                  styles.exploreCard,
-                  { backgroundColor: colors.surface, borderColor: `${item.tint}55` },
-                ]}
+                delay={120 + index * 40}
+                from={index % 2 ? 'right' : 'left'}
               >
-                <View style={[styles.exploreIcon, { backgroundColor: `${item.tint}22` }]}>
-                  <Text style={styles.exploreEmoji}>{item.icon}</Text>
-                </View>
-                <View style={styles.exploreCopy}>
-                  <Text style={[styles.exploreLabel, { color: colors.text }]} numberOfLines={1}>
-                    {item.label}
-                  </Text>
-                  <Text style={[styles.exploreSub, { color: colors.textMuted }]} numberOfLines={2}>
-                    {item.sub}
-                  </Text>
-                </View>
-                <Text style={[styles.exploreArrow, { color: primaryColor }]}>›</Text>
-              </PressableScale>
+                <PressableScale
+                  accessibilityLabel={`Explore ${item.label}`}
+                  onPress={() => navigation.navigate(item.route)}
+                >
+                  <NeonSurface
+                    tint={item.tint}
+                    style={[
+                      styles.exploreCard,
+                      { backgroundColor: colors.surface, borderColor: `${item.tint}55` },
+                    ]}
+                  >
+                    <InkMarks tint={item.tint} />
+                    <View style={[styles.exploreIcon, { backgroundColor: `${item.tint}22` }]}>
+                      <Text style={styles.exploreEmoji}>{item.icon}</Text>
+                    </View>
+                    <View style={styles.exploreCopy}>
+                      <Text style={[styles.exploreLabel, { color: colors.text }]} numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                      <Text style={[styles.exploreSub, { color: colors.textMuted }]} numberOfLines={2}>
+                        {item.sub}
+                      </Text>
+                    </View>
+                    <Text style={[styles.exploreArrow, { color: primaryColor }]}>›</Text>
+                  </NeonSurface>
+                </PressableScale>
+              </FadeInView>
             ))}
           </ScrollView>
         </FadeInView>
@@ -416,17 +484,15 @@ export default function ForumScreen() {
           threads.map((thread, index) => {
             const author = thread.author?.username || 'Anime Fan';
             const cleanContent = stripMarkdown(thread.content || '');
+            const threadTint = thread.isPinned ? neon.amber : primaryColor;
 
             return (
-              <React.Fragment key={thread.id}>
+              <FadeInView
+                key={thread.id}
+                delay={Math.min(index * 35, 500)}
+                from={index % 2 ? 'right' : 'left'}
+              >
                 <TouchableOpacity
-                  style={[
-                    styles.threadCard,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                    },
-                  ]}
                   activeOpacity={0.8}
                   onPress={() =>
                     navigation.navigate('ThreadDetail', {
@@ -435,6 +501,18 @@ export default function ForumScreen() {
                     })
                   }
                 >
+                  <NeonSurface
+                    tint={threadTint}
+                    active={!!thread.isPinned}
+                    style={[
+                      styles.threadCard,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <InkMarks tint={threadTint} foil={!!thread.isPinned} />
                   {/* Card Header */}
                   <View style={styles.cardHeader}>
                     <View style={styles.authorRow}>
@@ -498,9 +576,10 @@ export default function ForumScreen() {
                       Read Thread ➔
                     </Text>
                   </View>
+                  </NeonSurface>
                 </TouchableOpacity>
 
-              </React.Fragment>
+              </FadeInView>
             );
           })
         )}
@@ -573,6 +652,10 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  inkSpine: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  inkSlash: { position: 'absolute', top: 9, right: 12, height: 2, borderRadius: 1 },
+  heroSlash: { top: 14, right: 22, height: 3 },
+  foilSlash: { position: 'absolute', top: 20, right: 6, width: 46, height: 1, opacity: 0.8 },
   heroHeader: {
     marginHorizontal: 16,
     marginTop: 12,
@@ -679,7 +762,7 @@ const styles = StyleSheet.create({
   exploreEmoji: { fontSize: 19 },
   exploreCopy: { flex: 1 },
   exploreLabel: { fontSize: 13, fontWeight: '800' },
-  exploreSub: { fontSize: 10, marginTop: 2, lineHeight: 14 },
+  exploreSub: { fontSize: 12, marginTop: 2, lineHeight: 14 },
   exploreArrow: { fontSize: 20, fontWeight: '700' },
   catSection: {
     marginBottom: 12,
@@ -724,7 +807,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   sortButtonText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   threadCard: {
@@ -763,7 +846,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   postTime: {
-    fontSize: 10,
+    fontSize: 12,
   },
   catBadge: {
     paddingHorizontal: 8,
@@ -772,7 +855,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   catBadgeText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
   },
   threadTitle: {

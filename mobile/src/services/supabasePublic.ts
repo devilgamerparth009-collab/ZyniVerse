@@ -13,12 +13,12 @@
  *    project does not add latency to every screen.
  */
 
-// Expo injects EXPO_PUBLIC_* at build time. The cast keeps this module valid even
-// when generated env typings are absent; no credential value is embedded here.
-const publicEnv = process.env as Record<string, string | undefined>;
-const SUPABASE_URL = (publicEnv.EXPO_PUBLIC_SUPABASE_URL || '').trim().replace(/\/+$/, '');
-const SUPABASE_KEY = (publicEnv.EXPO_PUBLIC_SUPABASE_ANON_KEY || '').trim();
-const OPT_IN = publicEnv.EXPO_PUBLIC_DIRECT_PUBLIC_READS === '1';
+// Expo inlines EXPO_PUBLIC_* only for direct `process.env.NAME` access, so keep
+// these as literal property reads. No credential value is embedded here: the
+// publishable/anon key is the only key ever shipped to the device.
+const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+const SUPABASE_KEY = (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+const OPT_IN = process.env.EXPO_PUBLIC_DIRECT_PUBLIC_READS === '1';
 
 const VIEW_ALLOWLIST = new Set([
   'public_zv_tournaments',
@@ -28,10 +28,26 @@ const VIEW_ALLOWLIST = new Set([
   'public_zv_dub_catalog',
   'public_zv_dub_schedule',
   'public_zv_dub_sources',
+  'public_zv_dub_languages',
+  'public_zv_dub_genres',
+  'public_zv_dub_stats',
+  'public_zv_community_progress',
   'public_zv_vibe_activity',
   'public_zv_vibe_titles',
   'public_zv_vibe_rooms',
   'public_zv_vibe_pulse',
+  'public_zv_comments',
+  'public_zv_moments',
+  'public_zv_polls',
+  'public_zv_wallpapers',
+  'public_zv_forum_categories',
+  'public_zv_forum_threads',
+  'public_zv_forum_posts',
+  'public_zv_clubs',
+  'public_zv_club_details',
+  'public_zv_conventions',
+  'public_zv_reels',
+  'public_zv_reel_comments',
 ] as const);
 
 export type PublicView = typeof VIEW_ALLOWLIST extends Set<infer T> ? T : never;
@@ -165,4 +181,40 @@ export async function withDirectFallback<T>(
   } catch {
     return fallback();
   }
+}
+
+/**
+ * Website-first with a direct fallback. Use this for payloads that carry
+ * viewer-specific state (liked flags, follow status, personalised ranking):
+ * the live server stays authoritative while it is reachable, and the public
+ * Supabase view keeps the screen usable when zyverse.in is down.
+ */
+export async function withWebsiteFallback<T>(
+  website: () => Promise<T>,
+  direct: () => Promise<T>,
+  isValid?: (value: T) => boolean
+): Promise<T> {
+  if (!directReadsEnabled()) return website();
+  try {
+    const value = await website();
+    if (isValid && !isValid(value)) throw new Error('Website payload failed validation');
+    return value;
+  } catch (error) {
+    try {
+      const value = await direct();
+      if (isValid && !isValid(value)) throw new Error('Direct payload failed validation');
+      return value;
+    } catch {
+      // Keep the original website error (more useful to the user) when both fail.
+      throw error;
+    }
+  }
+}
+
+/** SQL timestamps may arrive without a timezone; Prisma's API returns UTC `Z`. */
+export function isoDate(value: unknown): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  const text = String(value);
+  const parsed = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? text : `${text}Z`);
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
 }

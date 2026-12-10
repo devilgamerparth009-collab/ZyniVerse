@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -16,7 +17,7 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../services/api';
-import { AniListRateLimitError } from '../services/anilistDirect';
+import { AniListRateLimitError, directMediaByTitle } from '../services/anilistDirect';
 import { DubAiring, DubCatalogTitle, DubGenreStat, DubLanguageStat } from '../types';
 import ScreenHeader from '../components/ScreenHeader';
 import PressableScale from '../components/PressableScale';
@@ -28,6 +29,7 @@ import LiveDubSchedule from '../components/LiveDubSchedule';
 import { useTheme } from '../hooks/useTheme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
 import { dubFormat, dubSearchTitle, dubTitleKey, type DubTitleRow } from '../utils/dub-title';
 
@@ -117,6 +119,11 @@ function rememberResolve(key: string, id: number | null): void {
  * exact or unique, confident matches are accepted; everything else falls back
  * to Browse search instead of guessing an identity.
  */
+/**
+ * Resolve a dub catalog title to an AniList id with a single safe lookup.
+ * Avoids multiple AniList search calls (rate-limit source). On miss/rate-limit
+ * returns null so caller can open Browse search instead of a wrong detail page.
+ */
 async function resolveDubAnilistId(row: DubTitleRow): Promise<number | null> {
   const searchTitle = dubSearchTitle(row);
   const key = dubTitleKey(searchTitle);
@@ -126,74 +133,18 @@ async function resolveDubAnilistId(row: DubTitleRow): Promise<number | null> {
 
   const format = dubFormat(row.kind);
   const clean = searchTitle.replace(/\s*\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
-  const queries = [clean, searchTitle].filter((q, i, arr) => q && arr.indexOf(q) === i);
-
-  const pickId = (entries: Array<{ id?: number; titles: string[] }>): number | null => {
-    const valid = entries.filter((entry) => Number.isFinite(entry.id) && Number(entry.id) > 0);
-    const exact = valid.filter((entry) => entry.titles.includes(key));
-    if (exact.length === 1) return Number(exact[0].id);
-    if (exact.length > 1) return null;
-
-    const partial = valid.filter((entry) =>
-      entry.titles.some(
-        (candidate) => candidate.length >= 5 && key.length >= 5 && (candidate.includes(key) || key.includes(candidate))
-      )
-    );
-    const unique = Array.from(new Map(partial.map((entry) => [entry.id, entry])).values());
-    return unique.length === 1 ? Number(unique[0].id) : null;
-  };
-
-  const animeEntries = (items: Array<{ id?: number; title?: any; titleRomaji?: string | null }>) =>
-    items.map((item) => ({
-      id: Number(item.id),
-      titles: [item.title?.english, item.title?.romaji, item.title?.native, item.title?.userPreferred]
-        .filter(Boolean)
-        .map((value) => dubTitleKey(String(value)))
-        .filter(Boolean),
-    }));
-
-  for (const query of queries) {
-    try {
-      // Movies are resolved with AniList's MOVIE filter first so a same-named
-      // TV series cannot open instead.
-      if (format) {
-        const movies = await api.search(query, 'anime', { format });
-        const movieId = pickId(animeEntries(movies));
-        if (movieId) {
-          rememberResolve(key, movieId);
-          return movieId;
-        }
-      }
-
-      const suggestions = await api.suggestions(query);
-      const suggestedId = pickId(
-        suggestions.map((s) => ({
-          id: s.id,
-          titles: [s.title, s.titleRomaji]
-            .filter(Boolean)
-            .map((value) => dubTitleKey(String(value)))
-            .filter(Boolean),
-        }))
-      );
-      if (suggestedId) {
-        rememberResolve(key, suggestedId);
-        return suggestedId;
-      }
-
-      if (!format) {
-        const results = await api.search(query, 'anime');
-        const id = pickId(animeEntries(results));
-        if (id) {
-          rememberResolve(key, id);
-          return id;
-        }
-      }
-    } catch (error) {
-      // A 429 must not be remembered as "this anime has no match".
-      if (error instanceof AniListRateLimitError) return null;
+  const query = clean || searchTitle;
+  try {
+    const media: any = await directMediaByTitle(query, { format });
+    const id = Number(media?.id);
+    if (Number.isFinite(id) && id > 0) {
+      rememberResolve(key, id);
+      return id;
     }
+  } catch (error) {
+    // Rate limit / temporary AniList issue: don't cache as "not found".
+    if (error instanceof AniListRateLimitError) return null;
   }
-
   rememberResolve(key, null);
   return null;
 }
@@ -508,7 +459,7 @@ function CatalogTab({
   );
 
   return (
-    <FlatList
+    <FlatList {...LIST_PERF}
       style={styles.list}
       data={items}
       keyExtractor={(item) => item.id}
@@ -890,7 +841,7 @@ function LanguagesTab({
   }
 
   return (
-    <FlatList
+    <FlatList {...LIST_PERF}
       style={styles.list}
       data={languages}
       keyExtractor={(item) => item.slug}
@@ -973,7 +924,7 @@ function GenresTab({
   }
 
   return (
-    <FlatList
+    <FlatList {...LIST_PERF}
       style={styles.list}
       data={genres}
       keyExtractor={(item) => item.genre}
@@ -1181,7 +1132,7 @@ export default function HindiDubScreen() {
   const sharedHeader = (
     <>
       <FadeInView delay={20}>
-        <View style={[styles.heroCard, { backgroundColor: colors.surface, borderColor: `${tint}44` }]}>
+        <NeonSurface tint={tint} active style={[styles.heroCard, { backgroundColor: colors.surface, borderColor: `${tint}44` }]}>
           <Animated.View
             pointerEvents="none"
             style={[styles.heroGlow, { backgroundColor: `${tint}22` }, glowStyle]}
@@ -1197,14 +1148,14 @@ export default function HindiDubScreen() {
           <View style={styles.heroStats}>
             {heroStats.map((stat) => (
               <FadeInView key={stat.label} delay={stat.delay} style={styles.heroStatWrap}>
-                <View style={[styles.heroStat, { borderColor: colors.border, backgroundColor: `${tint}0f` }]}>
+                <NeonSurface tint={tint} style={[styles.heroStat, { borderColor: colors.border, backgroundColor: `${tint}0f` }]}>
                   <Text style={[styles.heroStatValue, { color: tint }]}>{stat.value}</Text>
                   <Text style={[styles.heroStatLabel, { color: colors.textMuted }]}>{stat.label}</Text>
-                </View>
+                </NeonSurface>
               </FadeInView>
             ))}
           </View>
-        </View>
+        </NeonSurface>
       </FadeInView>
 
       <AnimatedTabBar<TabKey>
@@ -1321,7 +1272,7 @@ const styles = themed(() => ({
     fontWeight: '900',
   },
   heroStatLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     marginTop: 2,
   },
@@ -1360,7 +1311,7 @@ const styles = themed(() => ({
     justifyContent: 'center',
   },
   searchButtonText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontSize: fontSize.xs,
     fontWeight: '900',
   },
@@ -1430,7 +1381,7 @@ const styles = themed(() => ({
   },
   sortChipText: {
     color: colors.textDim,
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   sortChipTextActive: {
@@ -1451,9 +1402,11 @@ const styles = themed(() => ({
   posterWrap: {
     width: '100%',
     aspectRatio: 2 / 3,
-    borderRadius: borderRadius.md,
+    borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceLight,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   poster: {
     width: '100%',
@@ -1464,13 +1417,13 @@ const styles = themed(() => ({
     top: 6,
     left: 6,
     borderRadius: borderRadius.sm,
-    backgroundColor: 'rgba(10,10,15,0.82)',
+    backgroundColor: 'rgba(24,20,34,0.72)',
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
   kindBadgeText: {
     color: colors.textMuted,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0.5,
   },
@@ -1479,13 +1432,13 @@ const styles = themed(() => ({
     top: 6,
     right: 6,
     borderRadius: borderRadius.sm,
-    backgroundColor: 'rgba(10,10,15,0.82)',
+    backgroundColor: 'rgba(24,20,34,0.72)',
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
   ratingText: {
     color: colors.warning,
-    fontSize: 10.5,
+    fontSize: 12.5,
     fontWeight: '900',
   },
   cardTitle: {
@@ -1508,17 +1461,17 @@ const styles = themed(() => ({
     paddingVertical: 1,
   },
   langBadgeText: {
-    fontSize: 9.5,
+    fontSize: 11.5,
     fontWeight: '800',
   },
   moreLangs: {
     color: colors.textDim,
-    fontSize: 9.5,
+    fontSize: 11.5,
     alignSelf: 'center',
   },
   cardMeta: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 3,
   },
   loadingBox: {
@@ -1631,7 +1584,7 @@ const styles = themed(() => ({
   },
   sectionCount: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
   list: {
@@ -1654,9 +1607,11 @@ const styles = themed(() => ({
   airingPosterWrap: {
     width: 58,
     height: 84,
-    borderRadius: borderRadius.md,
+    borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: colors.background,
+    backgroundColor: colors.surfaceLight,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   airingBody: {
     flex: 1,
@@ -1682,12 +1637,12 @@ const styles = themed(() => ({
   },
   metaPillText: {
     color: colors.textMuted,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
   },
   airingMeta: {
     color: colors.textDim,
-    fontSize: 11.5,
+    fontSize: 12.5,
     marginTop: spacing.xs + 2,
   },
   airingCountdownPanel: {
@@ -1726,21 +1681,21 @@ const styles = themed(() => ({
   },
   countdownLabel: {
     color: colors.textDim,
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
     marginTop: 2,
   },
   airingTba: {
     color: colors.warning,
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontWeight: '800',
     textAlign: 'center',
     marginTop: spacing.sm,
   },
   airingDate: {
     color: colors.textDim,
-    fontSize: 10,
+    fontSize: 12,
     marginTop: spacing.sm,
     textAlign: 'center',
   },
@@ -1767,7 +1722,7 @@ const styles = themed(() => ({
   },
   languageMeta: {
     color: colors.textDim,
-    fontSize: 11.5,
+    fontSize: 12.5,
     marginTop: 2,
   },
   languageAction: {
@@ -1777,7 +1732,7 @@ const styles = themed(() => ({
     paddingVertical: 6,
   },
   languageActionText: {
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontWeight: '800',
   },
   genreCard: {
@@ -1810,7 +1765,7 @@ const styles = themed(() => ({
   },
   genreMeta: {
     color: colors.textDim,
-    fontSize: 10.5,
+    fontSize: 12.5,
     marginTop: 2,
   },
 }));

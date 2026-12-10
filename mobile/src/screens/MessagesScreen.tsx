@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   View,
   Text,
@@ -17,6 +18,9 @@ import { useTheme } from '../hooks/useTheme';
 import { spacing, fontSize, borderRadius } from '../theme';
 import { api, ChatConversation, ChatUserRef } from '../services/api';
 import { absoluteAvatarUrl, timeAgo } from '../utils/helpers';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
 
 export default function MessagesScreen() {
   const insets = useSafeAreaInsets();
@@ -93,11 +97,9 @@ export default function MessagesScreen() {
     const other = item.otherUser;
     const unread = item.unreadCount || 0;
     return (
-      <TouchableOpacity
-        style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        onPress={() => openChat(item)}
-        activeOpacity={0.8}
-      >
+      <FadeInView delay={40} offset={10}>
+        <NeonSurface tint={colors.primary} style={styles.row}>
+          <TouchableOpacity style={styles.rowPress} onPress={() => openChat(item)} activeOpacity={0.8}>
         {other?.avatar ? (
           <Image source={{ uri: absoluteAvatarUrl(other.avatar) }} style={styles.avatar} />
         ) : (
@@ -124,20 +126,23 @@ export default function MessagesScreen() {
               : item.lastMessage?.content || 'Say hello 👋'}
           </Text>
         </View>
-        {unread > 0 && (
-          <View style={[styles.badge, { backgroundColor: colors.primary }]}>
-            <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
-          </View>
-        )}
-      </TouchableOpacity>
+          {unread > 0 && (
+            <View style={[styles.badge, { backgroundColor: colors.primary }]}>
+              <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
+            </View>
+          )}
+          </TouchableOpacity>
+        </NeonSurface>
+      </FadeInView>
     );
   };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={colors.primary} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader title="Messages" emoji="💬" subtitle="Your direct chats" />
 
-      <View style={[styles.searchWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <NeonSurface tint={colors.primary} style={styles.searchWrap}>
         <Text style={{ color: colors.textDim }}>🔍</Text>
         <TextInput
           value={query}
@@ -148,7 +153,7 @@ export default function MessagesScreen() {
           autoCapitalize="none"
         />
         {searching && <ActivityIndicator size="small" color={colors.primary} />}
-      </View>
+      </NeonSurface>
 
       <View style={styles.quickActions}>
         <TouchableOpacity
@@ -168,7 +173,7 @@ export default function MessagesScreen() {
       </View>
 
       {query.trim().length > 0 ? (
-        <FlatList
+        <FlatList {...LIST_PERF}
           data={results}
           keyExtractor={(u) => u.id}
           contentContainerStyle={{ padding: spacing.md, paddingBottom: insets.bottom + spacing.xxl }}
@@ -177,28 +182,28 @@ export default function MessagesScreen() {
               <Text style={[styles.empty, { color: colors.textMuted }]}>No people found</Text>
             ) : null
           }
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              onPress={() => startChat(item)}
-              activeOpacity={0.8}
-            >
-              {item.avatar ? (
-                <Image source={{ uri: absoluteAvatarUrl(item.avatar) }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: `${colors.primary}22` }]}>
-                  <Text style={[styles.avatarLetter, { color: colors.primary }]}>
-                    {item.username.charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-              )}
-              <Text style={[styles.name, { color: colors.text, flex: 1 }]}>{item.username}</Text>
-              <Text style={[styles.startText, { color: colors.primary }]}>Message →</Text>
-            </TouchableOpacity>
+          renderItem={({ item, index }) => (
+            <FadeInView delay={Math.min(index * 40, 320)} offset={10}>
+              <NeonSurface tint={colors.primary} style={styles.row}>
+                <TouchableOpacity style={styles.rowPress} onPress={() => startChat(item)} activeOpacity={0.8}>
+                  {item.avatar ? (
+                    <Image source={{ uri: absoluteAvatarUrl(item.avatar) }} style={styles.avatar} />
+                  ) : (
+                    <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: `${colors.primary}22` }]}>
+                      <Text style={[styles.avatarLetter, { color: colors.primary }]}>
+                        {item.username.charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
+                  <Text style={[styles.name, { color: colors.text, flex: 1 }]}>{item.username}</Text>
+                  <Text style={[styles.startText, { color: colors.primary }]}>Message →</Text>
+                </TouchableOpacity>
+              </NeonSurface>
+            </FadeInView>
           )}
         />
       ) : (
-        <FlatList
+        <FlatList {...LIST_PERF}
           data={conversations}
           keyExtractor={(c) => c.id}
           contentContainerStyle={{ padding: spacing.md, paddingBottom: insets.bottom + spacing.xxl }}
@@ -239,8 +244,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     paddingHorizontal: 12,
     height: 44,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
   },
   searchInput: { flex: 1, fontSize: 13, paddingVertical: 0 },
   quickActions: {
@@ -258,23 +261,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: spacing.sm,
   },
-  quickBtnPrimaryText: { color: '#0a0a0f', fontSize: 10, fontWeight: '900' },
-  quickBtnText: { fontSize: 10, fontWeight: '800' },
+  quickBtnPrimaryText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+  quickBtnText: { fontSize: 12, fontWeight: '800' },
   row: {
+    padding: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  rowPress: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
-    padding: spacing.sm,
-    marginBottom: spacing.sm,
   },
   avatar: { width: 46, height: 46, borderRadius: 23 },
   avatarFallback: { alignItems: 'center', justifyContent: 'center' },
   avatarLetter: { fontSize: 18, fontWeight: '900' },
   rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   name: { fontSize: fontSize.sm, fontWeight: '800', flexShrink: 1 },
-  time: { fontSize: 10, fontWeight: '600' },
+  time: { fontSize: 12, fontWeight: '600' },
   preview: { fontSize: fontSize.xs, marginTop: 2 },
   badge: {
     minWidth: 20,
@@ -284,7 +287,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: '#0a0a0f', fontSize: 10, fontWeight: '900' },
+  badgeText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
   startText: { fontSize: fontSize.xs, fontWeight: '800' },
   emptyBox: { alignItems: 'center', marginTop: spacing.xxl },
   emptyEmoji: { fontSize: 40, marginBottom: spacing.sm },

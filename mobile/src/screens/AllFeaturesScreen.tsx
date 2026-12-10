@@ -12,9 +12,12 @@ import { useTabBarMetrics } from '../hooks/useTabBarHeight';
 import ScreenHeader from '../components/ScreenHeader';
 import FadeInView from '../components/FadeInView';
 import PressableScale from '../components/PressableScale';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { useTheme } from '../hooks/useTheme';
 import { getCurrentUser } from '../services/api';
 import { colors, spacing, fontSize, borderRadius, themed } from '../theme';
+import { alpha, neon, panel } from '../theme/cinematic';
 import type { DiscoverMode } from '../types';
 import { openSafeWebUrl } from '../utils/safeLinks';
 
@@ -45,15 +48,29 @@ function D(mode: DiscoverMode): Pick<Feature, 'screen' | 'params'> {
 
 const SECTIONS: Section[] = [
   {
+    title: 'Spotlight',
+    short: 'Spotlight',
+    icon: '✨',
+    subtitle: 'Organised discovery and editorial picks',
+    data: [
+      { label: 'Spotlight hub', emoji: '✨', screen: 'Spotlight' },
+      { label: 'Social spotlight', emoji: '💬', screen: 'SocialSpotlight' },
+      { label: 'Anime box office', emoji: '🎬', screen: 'MovieBoxOffice' },
+      { label: 'Anime Corner news', emoji: '📰', screen: 'News' },
+      { label: 'Theatrical releases', emoji: '🍿', screen: 'MovieBoxOffice' },
+    ],
+  },
+  {
     title: 'Dub & schedule',
     short: 'Dub & schedule',
     icon: '🎙️',
-    subtitle: 'Native dub tools and catalogs',
+    subtitle: 'Native dub tools and TV catalogs',
     data: [
       { label: 'Dub Hub', emoji: '🇮🇳', screen: 'HindiDub', params: { tab: 'all' } },
       { label: 'Dubbed anime discovery', emoji: '🎙️', screen: 'Dubbed' },
-      { label: 'Live dubs', emoji: '📡', screen: 'LiveDubs' },
+      { label: 'Latest dubs', emoji: '📡', screen: 'LiveDubs' },
       { label: 'Daily dub schedule', emoji: '🗓️', screen: 'DailyDubSchedule' },
+      { label: 'Anime events dubs', emoji: '📣', screen: 'DailyDubSchedule' },
       { label: 'TV guide', emoji: '📺', screen: 'TVGuide' },
     ],
   },
@@ -68,8 +85,10 @@ const SECTIONS: Section[] = [
       { label: 'Top rated', emoji: '🏆', screen: 'Browse', params: { mode: 'top-rated' } },
       { label: 'Seasonal', emoji: '🌸', screen: 'Browse', params: { mode: 'seasonal' } },
       { label: 'Upcoming', emoji: '⏳', screen: 'Browse', params: { mode: 'upcoming' } },
-      { label: 'Episode pulse', emoji: '🔥', screen: 'EpisodePulse' },
-      { label: 'A–Z alphabetical', emoji: '🔤', ...D('a-z') },
+      { label: 'Random pick', emoji: '🎲', ...D('random') },
+      { label: 'Recommendations', emoji: '🎯', screen: 'Recommendations' },
+      { label: 'Episode pulse', emoji: '📈', screen: 'EpisodePulse' },
+      { label: 'A–Z index', emoji: '🔤', ...D('a-z') },
       { label: 'Genres', emoji: '🎭', ...D('genres') },
       { label: 'Tags', emoji: '🏷️', ...D('tags') },
       { label: 'Smart search', emoji: '🔍', ...D('semantic') },
@@ -80,17 +99,18 @@ const SECTIONS: Section[] = [
       { label: 'Staff', emoji: '🎬', ...D('staff') },
       { label: 'Studios', emoji: '🏢', ...D('studios') },
       { label: 'Voice actors', emoji: '🎤', ...D('voice-actors') },
-      { label: 'Indian dub guide', emoji: '🇮🇳', screen: 'HindiDub', params: { tab: 'all' } },
-      { label: 'Watch guide', emoji: '▶️', ...D('guides') },
-      { label: 'Guides', emoji: '📚', ...D('guides') },
+      { label: 'Watch guides', emoji: '📚', ...D('guides') },
       { label: 'Critiques', emoji: '🖊️', ...D('critiques') },
       { label: 'Theories', emoji: '💭', ...D('theories') },
-      { label: 'All filler lists', emoji: '📃', screen: 'FillerLibrary' },
+      { label: 'Filler guides', emoji: '⏭️', screen: 'FillerLibrary' },
       { label: 'Anime birthdays', emoji: '🎂', ...D('calendar') },
       { label: 'Anime night', emoji: '🌙', ...D('random') },
-      { label: 'Theatrical releases', emoji: '🎬', ...D('calendar') },
-      { label: 'Popular characters', emoji: '⭐', ...D('characters') },
+      { label: 'Live action', emoji: '🎥', ...D('live-action') },
+      { label: 'Popular characters', emoji: '🌟', ...D('characters') },
+      { label: 'Character battle', emoji: '🥊', screen: 'Tournaments' },
       { label: 'My characters', emoji: '💛', ...D('saved') },
+      { label: 'Quotes', emoji: '💬', screen: 'Feed' },
+      { label: 'Scene collector', emoji: '🎞️', screen: 'StaticInfo', params: { page: 'clips', title: 'Scene Collector' } },
     ],
   },
   {
@@ -100,16 +120,17 @@ const SECTIONS: Section[] = [
     subtitle: 'Readers and related catalogs',
     data: [
       { label: 'Manga', emoji: '📚', screen: 'Manga' },
-      { label: 'Manga chapters & reader', emoji: '📖', screen: 'Manga' },
       { label: 'Manga releases', emoji: '🆕', ...D('manga-releases') },
       { label: 'Light novels', emoji: '📕', ...D('light-novels') },
       { label: 'Toons', emoji: '🧸', ...D('toons') },
       { label: 'Doujinshi', emoji: '📓', ...D('doujinshi') },
+      { label: 'Cosplay', emoji: '🎭', ...D('saved') },
+      { label: 'Fan art', emoji: '🎨', ...D('saved') },
       { label: 'Figures', emoji: '🗿', ...D('figures') },
-      { label: 'Live action', emoji: '🎥', ...D('live-action') },
+      { label: 'Live action films', emoji: '🎬', ...D('live-action') },
       { label: 'Voice lines', emoji: '🔊', ...D('voice-lines') },
-      { label: 'Manga list', emoji: '📃', ...D('lists') },
-      { label: 'Manga Million', emoji: '🏅', ...D('challenges') },
+      { label: 'Manga lists', emoji: '📃', ...D('lists') },
+      { label: 'Manga million', emoji: '🏅', ...D('challenges') },
       { label: 'Podcast', emoji: '🎧', ...D('blog') },
     ],
   },
@@ -117,11 +138,10 @@ const SECTIONS: Section[] = [
     title: 'Community & fun',
     short: 'Community',
     icon: '💬',
-    subtitle: 'Native screens where available',
+    subtitle: 'Native social screens and games',
     data: [
       { label: 'Social feed', emoji: '📰', screen: 'Feed' },
       { label: 'Messages', emoji: '💬', screen: 'Messages' },
-      { label: 'Local chats', emoji: '🗨️', screen: 'LocalChats' },
       { label: 'Friends', emoji: '🤝', screen: 'Friends' },
       { label: 'Discover people', emoji: '🧭', screen: 'DiscoverPeople' },
       { label: 'Followers', emoji: '👥', screen: 'FollowList', follow: 'followers' },
@@ -129,17 +149,24 @@ const SECTIONS: Section[] = [
       { label: 'Broadcast channels', emoji: '📣', screen: 'Channels' },
       { label: 'Stories', emoji: '✨', screen: 'Stories' },
       { label: 'Forum', emoji: '💭', screen: 'Forum' },
-      { label: 'Communities', emoji: '🏛️', screen: 'CommunityHub' },
-      { label: 'Moments', emoji: '✨', ...D('posts') },
+      { label: 'Posts', emoji: '📝', screen: 'Feed' },
+      { label: 'Clubs', emoji: '🏛️', screen: 'Clubs' },
+      { label: 'Rooms', emoji: '🍿', screen: 'Rooms' },
+      { label: 'Comic Con', emoji: '🎪', screen: 'Conventions' },
+      { label: 'Moments', emoji: '🌠', ...D('posts') },
       { label: 'Blog', emoji: '✍️', ...D('blog') },
-      { label: 'Fan art / Cosplay', emoji: '🎨', ...D('saved') },
       { label: 'Memes', emoji: '😂', ...D('posts') },
       { label: 'Reels', emoji: '🎬', screen: 'Reels' },
       { label: 'Polls', emoji: '🗳️', screen: 'Polls' },
       { label: 'Quiz', emoji: '🧠', screen: 'Quiz' },
+      { label: 'Anime games', emoji: '🎮', screen: 'Games' },
       { label: 'Leaderboard', emoji: '🏆', screen: 'Leaderboard' },
+      { label: 'Badges', emoji: '🏅', screen: 'Badges' },
+      { label: 'Lucky Spin', emoji: '🎡', screen: 'Spin' },
       { label: 'Watch party', emoji: '🍿', screen: 'WatchParty' },
-      { label: 'Wordle', emoji: '🟩', screen: 'Wordle' },
+      { label: 'Anime Wordle', emoji: '🟩', screen: 'Wordle' },
+      { label: 'Anime Bingo', emoji: '🎯', screen: 'StaticInfo', params: { page: 'bingo', title: 'Anime Bingo' } },
+      { label: 'Zyni AI', emoji: '🤖', screen: 'StaticInfo', params: { page: 'ai', title: 'Zyni AI' } },
       { label: 'Anime DNA', emoji: '🧬', screen: 'TasteProfile' },
       { label: 'Vibe', emoji: '📡', screen: 'Vibe' },
       { label: 'News', emoji: '📰', screen: 'News' },
@@ -151,27 +178,27 @@ const SECTIONS: Section[] = [
     icon: '📈',
     subtitle: 'Your profile and tracking tools',
     data: [
-      { label: 'Profile & achievements', emoji: '👤', screen: 'Profile' },
+      { label: 'Profile', emoji: '👤', screen: 'Profile' },
+      { label: 'Achievements', emoji: '🏅', screen: 'Badges' },
       { label: 'Custom lists', emoji: '📚', ...D('lists') },
       { label: 'Shared watchlists', emoji: '🤝', ...D('shared-watchlists') },
-      { label: 'Anime Tracker', emoji: '📺', screen: 'Tracker' },
+      { label: 'Anime tracker', emoji: '📺', screen: 'Tracker' },
       { label: 'Watchlist', emoji: '📌', ...D('watchlist') },
       { label: 'Season tracker', emoji: '📊', ...D('seasonal-tracker') },
       { label: 'Stats dashboard', emoji: '📈', ...D('stats') },
       { label: 'Stats timeline', emoji: '🕒', ...D('timeline') },
-      { label: 'Wrapped / Recap', emoji: '🎊', ...D('wrapped') },
-      { label: 'Activity graph', emoji: '📉', ...D('graph') },
+      { label: 'Wrapped recap', emoji: '🎊', ...D('wrapped') },
       { label: 'Activity', emoji: '🏃', ...D('activity') },
       { label: 'Backlog', emoji: '🗃️', ...D('backlog') },
       { label: 'Saved', emoji: '💾', ...D('saved') },
-      { label: 'Tier lists', emoji: '🏅', ...D('tierlist') },
+      { label: 'Tier lists', emoji: '🏆', ...D('tierlist') },
     ],
   },
   {
     title: 'Tools & extras',
     short: 'Tools',
     icon: '🧰',
-    subtitle: 'Useful website utilities',
+    subtitle: 'Useful utilities and community events',
     data: [
       { label: 'Tools', emoji: '🧰', ...D('tools') },
       { label: 'Binge calculator', emoji: '🍿', ...D('binge-calculator') },
@@ -180,17 +207,15 @@ const SECTIONS: Section[] = [
       { label: 'Calendar', emoji: '🗓️', ...D('calendar') },
       { label: 'Random picker', emoji: '🎲', ...D('random') },
       { label: 'Events', emoji: '🎉', ...D('events') },
-      { label: 'Conventions', emoji: '🎪', ...D('conventions') },
+      { label: 'Conventions', emoji: '🎪', screen: 'Conventions' },
       { label: 'Awards', emoji: '🏆', ...D('awards') },
       { label: 'Challenges', emoji: '⚔️', ...D('challenges') },
       { label: 'Contests', emoji: '🎯', ...D('contests') },
       { label: 'Tournaments', emoji: '🥊', screen: 'Tournaments' },
       { label: 'Anime themes & OST', emoji: '🎵', screen: 'OST' },
       { label: 'Wallpapers', emoji: '🖼️', screen: 'Wallpapers' },
-      { label: 'Download / extension', emoji: '⬇️', path: '/download' },
-      { label: 'AI corner', emoji: '🤖', ...D('semantic') },
-      { label: 'Developer / webhooks', emoji: '🛠️', path: '/developer/webhooks' },
-      { label: 'Admin', emoji: '🔐', path: '/admin' },
+      { label: 'Download / extension', emoji: '⬇️', screen: 'StaticInfo', params: { page: 'download', title: 'Download / Extension' } },
+      { label: 'AI corner', emoji: '✨', ...D('semantic') },
     ],
   },
   {
@@ -201,13 +226,15 @@ const SECTIONS: Section[] = [
     data: [
       { label: 'Edit profile', emoji: '✏️', screen: 'EditProfile' },
       { label: 'Settings', emoji: '⚙️', screen: 'Settings' },
-      { label: 'Data, imports & tokens', emoji: '🔑', path: '/profile?tab=api' },
-      { label: 'Export data', emoji: '📤', path: '/api/watchlist/export?format=csv' },
+      { label: 'Data, imports & tokens', emoji: '🔑', screen: 'StaticInfo', params: { page: 'data', title: 'Data, Imports & Tokens' } },
+      { label: 'Export data', emoji: '📤', screen: 'StaticInfo', params: { page: 'export', title: 'Export Data' } },
       { label: 'Rewards & earning', emoji: '🪙', ...D('rewards') },
+      { label: 'Refer & Earn', emoji: '🎁', screen: 'StaticInfo', params: { page: 'earn', title: 'Refer & Earn' } },
       { label: 'Premium', emoji: '💎', ...D('premium') },
       { label: 'Merch', emoji: '🛍️', ...D('merch') },
       { label: 'My orders', emoji: '📦', ...D('orders') },
       { label: 'Commissions', emoji: '🎨', ...D('commissions') },
+      { label: 'Creators', emoji: '🌟', screen: 'StaticInfo', params: { page: 'creators', title: 'Creators' } },
     ],
   },
   {
@@ -216,17 +243,17 @@ const SECTIONS: Section[] = [
     icon: 'ℹ️',
     subtitle: 'About ZyniVerse and your rights',
     data: [
-      { label: 'About', emoji: 'ℹ️', path: '/about' },
-      { label: 'Contact', emoji: '📮', path: '/contact' },
-      { label: 'Feedback', emoji: '💬', path: '/feedback' },
-      { label: 'Terms', emoji: '📃', path: '/terms' },
-      { label: 'Privacy', emoji: '🔒', path: '/privacy' },
-      { label: 'DMCA', emoji: '⚖️', path: '/dmca' },
-      { label: 'Disclaimer', emoji: '📄', path: '/disclaimer' },
-      { label: 'Docs', emoji: '📖', path: '/docs' },
-      { label: 'More anime sites', emoji: '🌐', path: '/best-anime-sites' },
-      { label: 'Alternatives', emoji: '🔁', path: '/alternatives' },
-      { label: 'Link to us', emoji: '🔗', path: '/link-to-us' },
+      { label: 'About', emoji: 'ℹ️', screen: 'StaticInfo', params: { page: 'about', title: 'About ZyniVerse' } },
+      { label: 'Status', emoji: '🟢', screen: 'StaticInfo', params: { page: 'status', title: 'Status' } },
+      { label: 'Contact', emoji: '📮', screen: 'StaticInfo', params: { page: 'contact', title: 'Contact' } },
+      { label: 'Feedback', emoji: '💬', screen: 'StaticInfo', params: { page: 'feedback', title: 'Feedback' } },
+      { label: 'Terms', emoji: '📃', screen: 'StaticInfo', params: { page: 'terms', title: 'Terms' } },
+      { label: 'Privacy', emoji: '🔒', screen: 'StaticInfo', params: { page: 'privacy', title: 'Privacy' } },
+      { label: 'DMCA', emoji: '⚖️', screen: 'StaticInfo', params: { page: 'dmca', title: 'DMCA' } },
+      { label: 'Disclaimer', emoji: '📄', screen: 'StaticInfo', params: { page: 'disclaimer', title: 'Disclaimer' } },
+      { label: 'Docs', emoji: '📖', screen: 'StaticInfo', params: { page: 'docs', title: 'Docs' } },
+      { label: 'More anime sites', emoji: '🌐', screen: 'StaticInfo', params: { page: 'alternatives', title: 'More Anime Sites' } },
+      { label: 'Link to us', emoji: '🔗', screen: 'StaticInfo', params: { page: 'link-to-us', title: 'Link to Us' } },
     ],
   },
 ];
@@ -240,12 +267,20 @@ const NATIVE_COUNT = SECTIONS.reduce(
 
 /** Shortcuts reuse the exact entries above — no duplicated feature data. */
 const FEATURED_ITEMS = [
+  'Spotlight hub',
+  'Social spotlight',
+  'Anime box office',
+  'Clubs',
+  'Rooms',
+  'Lucky Spin',
+  'Badges',
+  'Comic Con',
   'Popular',
   'Trending',
   'Dub Hub',
   'Daily dub schedule',
   'Watchlist',
-  'Random picker',
+  'Random pick',
 ]
   .map((label) => {
     for (const section of SECTIONS) {
@@ -268,9 +303,11 @@ function CatalogHero() {
   ];
 
   return (
-    <FadeInView delay={20} offset={18}>
-      <View style={[styles.hero, { backgroundColor: active.surface, borderColor: active.border }]}>
-        <View style={[styles.heroGlow, { backgroundColor: `${tint}18` }]} pointerEvents="none" />
+    <FadeInView delay={20} offset={18} from="left">
+      <NeonSurface tint={tint} active highlight={false} style={styles.hero}>
+        <View style={[styles.heroGlow, { backgroundColor: alpha(tint, 0.12) }]} pointerEvents="none" />
+        <View pointerEvents="none" style={[styles.heroInkSpine, { backgroundColor: alpha(tint, 0.95) }]} />
+        <View pointerEvents="none" style={[styles.heroInkCut, { backgroundColor: alpha(tint, 0.8) }]} />
         <View style={styles.heroTop}>
           <Text style={styles.heroEmoji}>🧰</Text>
           <View
@@ -299,7 +336,7 @@ function CatalogHero() {
             </View>
           ))}
         </View>
-      </View>
+      </NeonSurface>
     </FadeInView>
   );
 }
@@ -309,7 +346,7 @@ function FeaturedRail({ onOpen }: { onOpen: (item: Feature) => void }) {
   const tint = active.primary;
 
   return (
-    <FadeInView delay={80} offset={14} style={styles.featuredWrap}>
+    <FadeInView delay={80} offset={14} from="left" style={styles.featuredWrap}>
       <View style={styles.featuredHead}>
         <Text style={[styles.featuredTitle, { color: active.text }]}>⭐ Featured</Text>
         <Text style={[styles.featuredHint, { color: active.textDim }]}>Popular picks</Text>
@@ -325,17 +362,19 @@ function FeaturedRail({ onOpen }: { onOpen: (item: Feature) => void }) {
             key={`featured-${item.label}`}
             accessibilityLabel={`Open ${item.label}`}
             onPress={() => void onOpen(item)}
-            style={[styles.featureCard, { backgroundColor: active.surface, borderColor: active.border }]}
+            style={styles.featureCard}
           >
-            <View style={[styles.featureIcon, { backgroundColor: `${tint}1f` }]}>
-              <Text style={styles.featureEmoji}>{item.emoji}</Text>
-            </View>
-            <Text style={[styles.featureLabel, { color: active.text }]} numberOfLines={2}>
-              {item.label}
-            </Text>
-            <Text style={[styles.featureTag, { color: tint }]} numberOfLines={1}>
-              {category}
-            </Text>
+            <NeonSurface tint={tint} style={styles.featurePanel}>
+              <View style={[styles.featureIcon, { backgroundColor: alpha(tint, 0.12) }]}>
+                <Text style={styles.featureEmoji}>{item.emoji}</Text>
+              </View>
+              <Text style={[styles.featureLabel, { color: active.text }]} numberOfLines={2}>
+                {item.label}
+              </Text>
+              <Text style={[styles.featureTag, { color: tint }]} numberOfLines={1}>
+                {category}
+              </Text>
+            </NeonSurface>
           </PressableScale>
         ))}
       </ScrollView>
@@ -370,9 +409,11 @@ function EmptyState({ query, onClear }: { query: string; onClear: () => void }) 
 /** Overview card: a whole category in one glance, no 30-row wall. */
 function CategoryCard({
   section,
+  index = 0,
   onPress,
 }: {
   section: Section;
+  index?: number;
   onPress: () => void;
 }) {
   const { colors: active } = useTheme();
@@ -380,56 +421,76 @@ function CategoryCard({
   const preview = section.data.slice(0, 3).map((item) => item.label).join(' · ');
 
   return (
-    <PressableScale
-      accessibilityLabel={`Open ${section.title}`}
-      onPress={onPress}
-      style={[styles.categoryCard, { backgroundColor: active.surface, borderColor: active.border }]}
+    <FadeInView
+      delay={Math.min(index, 8) * 35}
+      duration={360}
+      offset={10}
+      from="left"
+      style={styles.categoryCard}
     >
-      <View style={[styles.categoryIcon, { backgroundColor: `${tint}1c`, borderColor: `${tint}44` }]}>
-        <Text style={styles.categoryIconText}>{section.icon}</Text>
-      </View>
-      <Text style={[styles.categoryTitle, { color: active.text }]} numberOfLines={2}>
-        {section.title}
-      </Text>
-      <Text style={[styles.categoryCount, { color: tint }]}>
-        {section.data.length} {section.data.length === 1 ? 'tool' : 'tools'}
-      </Text>
-      <Text style={[styles.categoryPreview, { color: active.textDim }]} numberOfLines={2}>
-        {preview}
-      </Text>
-    </PressableScale>
+      <PressableScale
+        accessibilityLabel={`Open ${section.title}`}
+        onPress={onPress}
+        style={styles.categoryInner}
+      >
+        <NeonSurface tint={tint} style={styles.categoryPanel}>
+          <View style={[styles.categoryIcon, { backgroundColor: alpha(tint, 0.12), borderColor: alpha(tint, 0.32) }]}>
+            <Text style={styles.categoryIconText}>{section.icon}</Text>
+          </View>
+          <Text style={[styles.categoryTitle, { color: active.text }]} numberOfLines={2}>
+            {section.title}
+          </Text>
+          <Text style={[styles.categoryCount, { color: tint }]}>
+            {section.data.length} {section.data.length === 1 ? 'tool' : 'tools'}
+          </Text>
+          <Text style={[styles.categoryPreview, { color: active.textDim }]} numberOfLines={2}>
+            {preview}
+          </Text>
+        </NeonSurface>
+      </PressableScale>
+    </FadeInView>
   );
 }
 
 /** Compact launcher tile used inside a selected category and in search results. */
 function FeatureTile({
   item,
+  index = 0,
   onOpen,
 }: {
   item: Feature;
+  index?: number;
   onOpen: (item: Feature) => void;
 }) {
   const { colors: active } = useTheme();
   const tint = active.primary;
 
   return (
-    <PressableScale
-      accessibilityLabel={`${item.label}, ${
-        item.screen ? 'opens in the app' : 'opens in your browser'
-      }`}
-      onPress={() => void onOpen(item)}
-      style={[styles.tile, { backgroundColor: active.surface, borderColor: active.border }]}
+    <FadeInView
+      delay={Math.min(index, 10) * 30}
+      duration={340}
+      offset={8}
+      from="left"
+      style={styles.tile}
     >
-      <View style={[styles.tileIcon, { backgroundColor: `${tint}16` }]}>
-        <Text style={styles.tileEmoji}>{item.emoji}</Text>
-      </View>
-      <Text style={[styles.tileLabel, { color: active.text }]} numberOfLines={2}>
-        {item.label}
-      </Text>
-      <Text style={[styles.tileKind, { color: active.textDim }]} numberOfLines={1}>
-        {item.screen ? 'In app' : 'On website'}
-      </Text>
-    </PressableScale>
+      <PressableScale
+        accessibilityLabel={`${item.label}, opens in the app`}
+        onPress={() => void onOpen(item)}
+        style={styles.tileInner}
+      >
+        <NeonSurface tint={tint} style={styles.tilePanel}>
+          <View style={[styles.tileIcon, { backgroundColor: alpha(tint, 0.12) }]}>
+            <Text style={styles.tileEmoji}>{item.emoji}</Text>
+          </View>
+          <Text style={[styles.tileLabel, { color: active.text }]} numberOfLines={2}>
+            {item.label}
+          </Text>
+          <Text style={[styles.tileKind, { color: active.textDim }]} numberOfLines={1}>
+            {item.screen ? 'In app' : 'On website'}
+          </Text>
+        </NeonSurface>
+      </PressableScale>
+    </FadeInView>
   );
 }
 
@@ -437,7 +498,7 @@ export default function AllFeaturesScreen() {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const { tabBarHeight } = useTabBarMetrics();
-  const { colors: active, isLaunch } = useTheme();
+  const { colors: active } = useTheme();
   const tint = active.primary;
   const [query, setQuery] = useState('');
   // null = category overview. Selecting one replaces the wall of rows with a
@@ -454,7 +515,7 @@ export default function AllFeaturesScreen() {
           item.label.toLowerCase().includes(q) ||
           section.title.toLowerCase().includes(q) ||
           section.subtitle.toLowerCase().includes(q) ||
-          (item.screen ? 'native screen' : 'opens in your browser').includes(q)
+          'native in-app'.includes(q)
       ),
     })).filter((section) => section.data.length > 0);
   }, [query]);
@@ -507,14 +568,16 @@ export default function AllFeaturesScreen() {
 
   return (
     <View style={styles.container}>
+      <AmbientGlow tint={tint} tintAlt={neon.violet} intensity={0.7} />
       <ScreenHeader
         title="All features"
         subtitle="Browse every screen, tool, and guide"
         emoji="🧰"
+        accent={tint}
       />
 
       {/* Search and category shortcuts stay within reach while scrolling. */}
-      <FadeInView delay={110} offset={10} style={styles.searchWrap}>
+      <FadeInView delay={110} offset={10} from="left" style={styles.searchWrap}>
         <View
           style={[styles.searchBox, { borderColor: active.border, backgroundColor: active.surface }]}
         >
@@ -614,7 +677,12 @@ export default function AllFeaturesScreen() {
             {searchResults.length > 0 ? (
               <View style={styles.tileGrid}>
                 {searchResults.map((item, index) => (
-                  <FeatureTile key={`${item.label}-${index}`} item={item} onOpen={open} />
+                  <FeatureTile
+                    key={`${item.label}-${index}`}
+                    item={item}
+                    index={index}
+                    onOpen={open}
+                  />
                 ))}
               </View>
             ) : (
@@ -648,7 +716,12 @@ export default function AllFeaturesScreen() {
             </View>
             <View style={styles.tileGrid}>
               {selected.data.map((item, index) => (
-                <FeatureTile key={`${item.label}-${index}`} item={item} onOpen={open} />
+                <FeatureTile
+                  key={`${item.label}-${index}`}
+                  item={item}
+                  index={index}
+                  onOpen={open}
+                />
               ))}
             </View>
           </>
@@ -679,6 +752,7 @@ export default function AllFeaturesScreen() {
                 <CategoryCard
                   key={section.title}
                   section={section}
+                  index={index}
                   onPress={() => setActiveSection(index)}
                 />
               ))}
@@ -754,8 +828,6 @@ const styles = themed(() => ({
     marginHorizontal: spacing.md,
     marginTop: spacing.sm,
     padding: spacing.lg,
-    borderRadius: borderRadius.xl,
-    borderWidth: 1,
     overflow: 'hidden',
   },
   heroGlow: {
@@ -765,6 +837,23 @@ const styles = themed(() => ({
     width: 180,
     height: 180,
     borderRadius: 90,
+  },
+  heroInkSpine: {
+    position: 'absolute',
+    top: panel.notch,
+    bottom: panel.notch,
+    left: 0,
+    width: panel.spine,
+    borderRadius: panel.spine,
+  },
+  heroInkCut: {
+    position: 'absolute',
+    top: 14,
+    right: 5,
+    width: 22,
+    height: 1.5,
+    borderRadius: 1,
+    transform: [{ rotate: `${panel.slash}deg` }],
   },
   heroTop: {
     flexDirection: 'row',
@@ -782,7 +871,7 @@ const styles = themed(() => ({
     borderWidth: 1,
   },
   heroBadgeText: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
   },
@@ -815,7 +904,7 @@ const styles = themed(() => ({
   },
   statLabel: {
     marginTop: 2,
-    fontSize: 9,
+    fontSize: 12,
     fontWeight: '600',
   },
   featuredWrap: {
@@ -833,7 +922,7 @@ const styles = themed(() => ({
     fontWeight: '800',
   },
   featuredHint: {
-    fontSize: 10,
+    fontSize: 12,
   },
   rail: {
     paddingHorizontal: spacing.md,
@@ -841,9 +930,9 @@ const styles = themed(() => ({
   featureCard: {
     width: 148,
     marginRight: spacing.sm,
+  },
+  featurePanel: {
     padding: spacing.sm + 2,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
   },
   featureIcon: {
     width: 38,
@@ -862,7 +951,7 @@ const styles = themed(() => ({
   },
   featureTag: {
     marginTop: 3,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
   },
   sectionHead: {
@@ -894,7 +983,7 @@ const styles = themed(() => ({
   },
   sectionSubtitle: {
     marginTop: 2,
-    fontSize: 10,
+    fontSize: 12,
   },
   sectionCount: {
     minWidth: 30,
@@ -902,7 +991,7 @@ const styles = themed(() => ({
     paddingVertical: 4,
     borderRadius: borderRadius.full,
     textAlign: 'center',
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
   },
   pageContent: {
@@ -924,7 +1013,7 @@ const styles = themed(() => ({
   },
   overviewSub: {
     marginTop: 2,
-    fontSize: 10,
+    fontSize: 12,
   },
   surpriseBtn: {
     paddingHorizontal: spacing.sm + 2,
@@ -945,9 +1034,12 @@ const styles = themed(() => ({
   categoryCard: {
     width: '47%',
     flexGrow: 0,
+  },
+  categoryInner: {
+    width: '100%',
+  },
+  categoryPanel: {
     padding: spacing.sm + 2,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
   },
   categoryIcon: {
     width: 36,
@@ -967,12 +1059,12 @@ const styles = themed(() => ({
   },
   categoryCount: {
     marginTop: 2,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
   },
   categoryPreview: {
     marginTop: spacing.xs,
-    fontSize: 9.5,
+    fontSize: 11.5,
     lineHeight: 14,
   },
   detailHead: {
@@ -1000,7 +1092,7 @@ const styles = themed(() => ({
   },
   detailSub: {
     marginTop: 2,
-    fontSize: 10,
+    fontSize: 12,
   },
   detailCount: {
     minWidth: 30,
@@ -1008,7 +1100,7 @@ const styles = themed(() => ({
     paddingVertical: 4,
     borderRadius: borderRadius.full,
     textAlign: 'center',
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
     backgroundColor: `${colors.primary}1a`,
   },
@@ -1022,9 +1114,13 @@ const styles = themed(() => ({
     width: '47%',
     flexGrow: 0,
     minHeight: 92,
+  },
+  tileInner: {
+    width: '100%',
+  },
+  tilePanel: {
+    minHeight: 92,
     padding: spacing.sm + 2,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
   },
   tileIcon: {
     width: 34,
@@ -1043,7 +1139,7 @@ const styles = themed(() => ({
   },
   tileKind: {
     marginTop: 2,
-    fontSize: 9,
+    fontSize: 12,
   },
   row: {
     flexDirection: 'row',
@@ -1075,7 +1171,7 @@ const styles = themed(() => ({
   },
   rowKind: {
     marginTop: 2,
-    fontSize: 10,
+    fontSize: 12,
   },
   chevron: {
     fontSize: 20,

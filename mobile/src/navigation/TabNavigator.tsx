@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+﻿import React, { useRef, useEffect } from 'react';
 import { Text, StyleSheet, Animated, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -29,13 +29,12 @@ const TABS: Record<TabKey, { icon: string; active: string; label: string }> = {
   Profile: { icon: 'person-outline', active: 'person', label: 'Profile' },
 };
 
-/** One shared accent per tab so the glow has its own colour identity. */
 const TAB_TINT: Record<TabKey, string> = {
-  Home: neon.cyan,
+  Home: neon.violet,
   FunZone: neon.magenta,
   Tournaments: neon.amber,
-  Search: neon.violet,
-  Schedule: neon.blue,
+  Search: neon.blue,
+  Schedule: neon.cyan,
   Forum: neon.green,
   Profile: neon.indigo,
 };
@@ -53,43 +52,32 @@ function AnimatedTabIcon({
 }) {
   const reducedMotion = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
-  const lift = useRef(new Animated.Value(0)).current;
   const glow = useRef(new Animated.Value(0)).current;
   const meta = TABS[name as TabKey] || { icon: 'ellipse-outline', active: 'ellipse', label: name };
 
   useEffect(() => {
     if (reducedMotion) {
-      scale.setValue(focused ? 1.08 : 1);
-      lift.setValue(0);
+      scale.setValue(focused ? 1.04 : 1);
       glow.setValue(focused ? 1 : 0);
       return;
     }
-    const to = (value: Animated.Value, target: number, spring = true) =>
-      spring
-        ? Animated.spring(value, { toValue: target, useNativeDriver: true, tension: 110, friction: 7 }).start()
-        : Animated.timing(value, { toValue: target, duration: 180, useNativeDriver: true }).start();
-    to(scale, focused ? 1.12 : 1);
-    to(lift, focused ? -3 : 0);
-    to(glow, focused ? 1 : 0, false);
-  }, [focused, glow, lift, reducedMotion, scale]);
+    Animated.spring(scale, { toValue: focused ? 1.08 : 1, useNativeDriver: true, tension: 120, friction: 8 }).start();
+    Animated.timing(glow, { toValue: focused ? 1 : 0, duration: 180, useNativeDriver: true }).start();
+  }, [focused, glow, reducedMotion, scale]);
 
   return (
     <View style={styles.iconStage}>
       {focused ? (
         <Animated.View
           pointerEvents="none"
-          style={[
-            styles.activeHalo,
-            { backgroundColor: alpha(tint, 0.16), opacity: glow },
-          ]}
+          style={[styles.activeHalo, { backgroundColor: alpha(tint, 0.12), opacity: glow }]}
         />
       ) : null}
-      <Animated.View style={{ transform: [{ scale }, { translateY: lift }] }}>
+      <Animated.View style={{ transform: [{ scale }] }}>
         <Ionicons
           name={(focused ? meta.active : meta.icon) as any}
           size={20}
           color={focused ? tint : inactiveColor}
-          style={focused ? { textShadowColor: alpha(tint, 0.6), textShadowRadius: 8 } : undefined}
         />
       </Animated.View>
     </View>
@@ -97,9 +85,9 @@ function AnimatedTabIcon({
 }
 
 export default function TabNavigator() {
-  const { colors, isLaunch, isChristmas } = useTheme();
+  const { colors } = useTheme();
   const { compact: compactTabs, bottomInset, tabBarHeight } = useTabBarMetrics();
-  const primaryAccent = isLaunch ? neon.cyan : isChristmas ? neon.blue : colors.primary || neon.violet;
+  const primaryAccent = colors.primary || neon.violet;
 
   return (
     <Tab.Navigator
@@ -135,10 +123,11 @@ export default function TabNavigator() {
           tabBarStyle: [
             styles.tabBar,
             {
-              backgroundColor: alpha(colors.surface, 0.94),
-              borderTopColor: alpha(tint, 0.14),
+              backgroundColor: alpha(colors.surface, 0.96),
+              borderTopColor: alpha(colors.border, 1),
               height: tabBarHeight,
               paddingBottom: bottomInset,
+              paddingTop: 6,
             },
           ],
           tabBarItemStyle: [styles.tabBarItem, compactTabs && styles.tabBarItemCompact],
@@ -158,24 +147,26 @@ export default function TabNavigator() {
 
 const styles = StyleSheet.create({
   tabBar: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 6,
-    elevation: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -6 },
-    shadowOpacity: 0.5,
-    shadowRadius: 18,
+    borderTopWidth: 1,
+    paddingTop: 8,
+    elevation: 10,
+    shadowColor: '#98A2B3',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
   },
   tabBarItem: {
     paddingVertical: 2,
-    minWidth: 0,
+    minWidth: 44,
+    minHeight: 44,
   },
   tabBarItemCompact: {
     paddingHorizontal: 0,
     paddingVertical: 1,
+    minWidth: 40,
   },
   iconStage: {
-    width: 38,
+    width: 40,
     height: 30,
     alignItems: 'center',
     justifyContent: 'center',
@@ -183,15 +174,15 @@ const styles = StyleSheet.create({
   activeHalo: {
     position: 'absolute',
     width: 36,
-    height: 28,
+    height: 30,
     borderRadius: radius.card,
   },
   tabLabel: {
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: '600',
     marginTop: 2,
     textAlign: 'center',
   },
-  tabLabelCompact: { fontSize: 8.5 },
+  tabLabelCompact: { fontSize: 9 },
   tabLabelActive: { fontWeight: '800' },
 });

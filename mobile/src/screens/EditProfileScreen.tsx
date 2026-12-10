@@ -18,6 +18,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
 import { useTheme } from '../hooks/useTheme';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { api, getCurrentUser } from '../services/api';
 import { directImageUrl, unproxyImageUrl } from '../lib/avatar-src';
 import { ProfileResponse } from '../types';
@@ -284,7 +285,8 @@ export default function EditProfileScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <FadeInView delay={0} style={styles.previewRow}>
+        <FadeInView delay={0}>
+          <NeonSurface tint={themeColors.primary || '#22d3ee'} active style={styles.previewRow}>
           <View style={styles.avatarWrap}>
             <View style={[styles.avatarPreview, { borderColor: themeColors.primary }]}>
               {avatar && !previewFailed ? (
@@ -325,6 +327,7 @@ export default function EditProfileScreen() {
               Upload a photo, pick an anime avatar, or paste a URL.
             </Text>
           </View>
+          </NeonSurface>
         </FadeInView>
 
         {/* Upload actions */}
@@ -336,7 +339,7 @@ export default function EditProfileScreen() {
             activeOpacity={0.85}
           >
             {uploading ? (
-              <ActivityIndicator color="#0a0a0f" />
+              <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text style={styles.uploadBtnText}>🖼️ Gallery</Text>
             )}
@@ -411,8 +414,13 @@ export default function EditProfileScreen() {
             {ANIME_AVATAR_PRESETS.map((p) => {
               const isSelected = avatar === p.url;
               return (
-                <TouchableOpacity
+                <NeonSurface
                   key={p.name}
+                  tint={isSelected ? themeColors.primary : themeColors.border}
+                  active={isSelected}
+                  style={{ alignItems: 'center', padding: 6, marginHorizontal: 3 }}
+                >
+                <TouchableOpacity
                   onPress={() => setAvatar(p.url)}
                   activeOpacity={0.8}
                   style={{
@@ -437,7 +445,7 @@ export default function EditProfileScreen() {
                   <Text
                     style={{
                       color: isSelected ? themeColors.primary : themeColors.textMuted,
-                      fontSize: 10,
+                      fontSize: 12,
                       fontWeight: '700',
                       marginTop: 4,
                     }}
@@ -445,6 +453,7 @@ export default function EditProfileScreen() {
                     {p.name}
                   </Text>
                 </TouchableOpacity>
+                </NeonSurface>
               );
             })}
           </ScrollView>
@@ -472,7 +481,7 @@ export default function EditProfileScreen() {
               disabled={uploadingBanner}
               activeOpacity={0.85}
             >
-              {uploadingBanner ? <ActivityIndicator color="#0a0a0f" /> : <Text style={styles.uploadBtnText}>🖼️ Gallery</Text>}
+              {uploadingBanner ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.uploadBtnText}>🖼️ Gallery</Text>}
             </TouchableOpacity>
             {!!banner && (
               <TouchableOpacity
@@ -502,7 +511,7 @@ export default function EditProfileScreen() {
             disabled={saving}
           >
             {saving ? (
-              <ActivityIndicator color="#0a0a0f" />
+              <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text style={styles.saveText}>Save Changes</Text>
             )}
@@ -600,7 +609,7 @@ export default function EditProfileScreen() {
           activeOpacity={0.85}
         >
           {saving ? (
-            <ActivityIndicator color="#0a0a0f" />
+            <ActivityIndicator color="#FFFFFF" />
           ) : (
             <Text style={styles.saveText}>Save Changes</Text>
           )}
@@ -689,7 +698,7 @@ const styles = themed(() => ({
     justifyContent: 'center',
   },
   uploadBtnText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontSize: fontSize.sm,
     fontWeight: '800',
   },
@@ -753,7 +762,7 @@ const styles = themed(() => ({
     alignItems: 'center',
   },
   saveText: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontSize: fontSize.md,
     fontWeight: '800',
   },

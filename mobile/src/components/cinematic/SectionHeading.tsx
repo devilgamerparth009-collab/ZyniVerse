@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../hooks/useTheme';
 import { alpha, neon, space } from '../../theme/cinematic';
@@ -13,12 +13,12 @@ interface Props {
   onAction?: () => void;
 }
 
-/** Consistent section header for every rail and list in the redesign. */
+/** Consistent premium section header. */
 export default function SectionHeading({
   eyebrow,
   title,
   subtitle,
-  tint = neon.cyan,
+  tint = neon.violet,
   actionLabel,
   onAction,
 }: Props) {
@@ -45,10 +45,9 @@ export default function SectionHeading({
         <TouchableOpacity
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           onPress={onAction}
-          style={[styles.action, { borderColor: alpha(tint, 0.4), backgroundColor: alpha(tint, 0.1) }]}
+          style={[styles.action, { borderColor: alpha(tint, 0.25), backgroundColor: alpha(tint, 0.08) }]}
         >
           <Text style={[styles.actionText, { color: tint }]}>{actionLabel}</Text>
-          <Text style={[styles.actionArrow, { color: tint }]}>→</Text>
         </TouchableOpacity>
       )}
     </View>
@@ -66,9 +65,9 @@ const styles = StyleSheet.create({
   copy: { flex: 1 },
   eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
   dot: { width: 5, height: 5, borderRadius: 3 },
-  eyebrow: { fontSize: 9.5, fontWeight: '900', letterSpacing: 1.5 },
-  title: { fontSize: 20, fontWeight: '800', letterSpacing: 0.2 },
-  subtitle: { fontSize: 11, marginTop: 2 },
+  eyebrow: { fontSize: 10.5, fontWeight: '800', letterSpacing: 1.2, textTransform: 'uppercase' },
+  title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.2 },
+  subtitle: { fontSize: 12, marginTop: 3 },
   action: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -76,8 +75,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
   },
-  actionText: { fontSize: 11, fontWeight: '800' },
-  actionArrow: { fontSize: 12, fontWeight: '900' },
+  actionText: { fontSize: 12, fontWeight: '700' },
 });

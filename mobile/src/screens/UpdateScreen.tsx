@@ -14,6 +14,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useNavigation } from '@react-navigation/native';
 import ScreenHeader from '../components/ScreenHeader';
 import FadeInView from '../components/FadeInView';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { useTheme } from '../hooks/useTheme';
 import { spacing, fontSize, borderRadius } from '../theme';
 import {
@@ -34,7 +36,8 @@ import {
 export default function UpdateScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
+  const { colors, isLaunch } = useTheme();
+  const tint = isLaunch ? '#22d3ee' : colors.primary;
 
   const [release, setRelease] = useState<UpdateRelease | null>(null);
   const [ready, setReady] = useState<DownloadedUpdate | null>(null);
@@ -120,6 +123,7 @@ export default function UpdateScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={tint} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader title="App Update" emoji="⬆️" subtitle="Install new versions in-app" />
 
       <ScrollView
@@ -128,12 +132,7 @@ export default function UpdateScreen() {
       >
         {/* Installed build */}
         <FadeInView delay={0}>
-          <View
-            style={[
-              styles.hero,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
+          <NeonSurface tint={tint} active style={styles.hero}>
             <View style={[styles.heroGlow, { backgroundColor: `${colors.primary}22` }]}>
               <Text style={styles.heroEmoji}>📱</Text>
             </View>
@@ -161,17 +160,12 @@ export default function UpdateScreen() {
                 {hasReady ? 'READY' : updateAvailable ? 'NEW' : checking ? '…' : 'CURRENT'}
               </Text>
             </View>
-          </View>
+          </NeonSurface>
         </FadeInView>
 
         {/* Latest release */}
         <FadeInView delay={60}>
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
+          <NeonSurface tint={tint} style={styles.card}>
             {checking ? (
               <View style={styles.centerRow}>
                 <ActivityIndicator color={colors.primary} />
@@ -217,15 +211,13 @@ export default function UpdateScreen() {
                 )}
               </View>
             )}
-          </View>
+          </NeonSurface>
         </FadeInView>
 
         {/* Progress */}
         {(downloading || verifying || (progress > 0 && progress < 1)) && (
           <FadeInView delay={100}>
-            <View
-              style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            >
+            <NeonSurface tint={tint} style={styles.card}>
               <Text style={[styles.cardTitle, { color: colors.text }]}>
                 {verifying ? 'Verifying SHA-256…' : 'Downloading update…'}
               </Text>
@@ -241,7 +233,7 @@ export default function UpdateScreen() {
                 {Math.round(progress * 100)}%
                 {totalBytes > 0 ? ` · ${formatBytes(bytes)} / ${formatBytes(totalBytes)}` : ''}
               </Text>
-            </View>
+            </NeonSurface>
           </FadeInView>
         )}
 
@@ -267,7 +259,7 @@ export default function UpdateScreen() {
               activeOpacity={0.85}
             >
               {downloading || verifying ? (
-                <ActivityIndicator color="#0a0a0f" />
+                <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.primaryText}>
                   {rollback ? 'Download stable build' : 'Download'}{' '}
@@ -324,8 +316,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     padding: spacing.md,
     marginBottom: spacing.md,
   },
@@ -347,8 +337,6 @@ const styles = StyleSheet.create({
   },
   statusText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
   card: {
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
     padding: spacing.md,
     marginBottom: spacing.md,
   },
@@ -374,7 +362,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     alignItems: 'center',
   },
-  primaryText: { color: '#0a0a0f', fontSize: fontSize.md, fontWeight: '900' },
+  primaryText: { color: '#FFFFFF', fontSize: fontSize.md, fontWeight: '900' },
   secondaryBtn: {
     borderRadius: borderRadius.md,
     paddingVertical: spacing.md,
@@ -385,7 +373,7 @@ const styles = StyleSheet.create({
   skipBtn: { alignItems: 'center', paddingVertical: spacing.xs },
   skipText: { fontSize: fontSize.xs, fontWeight: '600' },
   footnote: {
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
     textAlign: 'center',
     marginTop: spacing.lg,

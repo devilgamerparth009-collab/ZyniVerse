@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   FlatList,
   RefreshControl,
@@ -24,6 +25,9 @@ import type { RootStackParamList } from '../navigation/types';
 import { api } from '../services/api';
 import { PublicUser } from '../types/social';
 import { spacing, fontSize, borderRadius } from '../theme';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
 
 type FollowRoute = RouteProp<RootStackParamList, 'FollowList'>;
 
@@ -120,34 +124,36 @@ export default function FollowListScreen() {
         ? 'Follow back'
         : 'Follow';
     return (
-      <View style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <TouchableOpacity
-          style={styles.identity}
-          onPress={() => navigation.navigate('UserProfile', { username: item.username })}
-          activeOpacity={0.8}
-        >
-          <SocialAvatar name={item.username} uri={item.avatar} size={44} />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-              {item.username}
-            </Text>
-            {!!item.bio && (
-              <Text style={[styles.bio, { color: colors.textMuted }]} numberOfLines={1}>
-                {item.bio}
+      <FadeInView delay={40} offset={10}>
+        <NeonSurface tint={colors.primary} style={styles.row}>
+          <TouchableOpacity
+            style={styles.identity}
+            onPress={() => navigation.navigate('UserProfile', { username: item.username })}
+            activeOpacity={0.8}
+          >
+            <SocialAvatar name={item.username} uri={item.avatar} size={44} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+                {item.username}
               </Text>
-            )}
-          </View>
-        </TouchableOpacity>
-        {item.id !== meId && (
-          <PillButton
-            label={label}
-            variant={isFollowing ? 'outline' : 'primary'}
-            busy={busyIds.includes(item.id)}
-            small
-            onPress={() => toggleFollow(item)}
-          />
-        )}
-      </View>
+              {!!item.bio && (
+                <Text style={[styles.bio, { color: colors.textMuted }]} numberOfLines={1}>
+                  {item.bio}
+                </Text>
+              )}
+            </View>
+          </TouchableOpacity>
+          {item.id !== meId && (
+            <PillButton
+              label={label}
+              variant={isFollowing ? 'outline' : 'primary'}
+              busy={busyIds.includes(item.id)}
+              small
+              onPress={() => toggleFollow(item)}
+            />
+          )}
+        </NeonSurface>
+      </FadeInView>
     );
   };
 
@@ -171,6 +177,7 @@ export default function FollowListScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={colors.primary} tintAlt="#a855f7" intensity={0.7} />
       <ScreenHeader
         title={isFollowers ? 'Followers' : 'Following'}
         emoji="🤝"
@@ -184,7 +191,7 @@ export default function FollowListScreen() {
       ) : (
         <>
           {!!error && <Text style={[styles.inlineError, { color: colors.error }]}>{error}</Text>}
-          <FlatList
+          <FlatList {...LIST_PERF}
             data={users}
             keyExtractor={(item) => item.id}
             renderItem={renderRow}
@@ -233,8 +240,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    borderWidth: 1,
-    borderRadius: borderRadius.md,
     padding: spacing.sm,
     marginBottom: spacing.sm,
   },

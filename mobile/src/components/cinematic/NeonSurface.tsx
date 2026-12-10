@@ -1,23 +1,22 @@
-import React from 'react';
+﻿import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '../../hooks/useTheme';
-import { alpha, glass, lift, radius, neon } from '../../theme/cinematic';
+import { alpha, inkPanel, isLightColor, lift, neon } from '../../theme/cinematic';
 
 interface Props {
   children?: React.ReactNode;
-  /** Neon colour for the hairline border and top glow. */
+  /** Accent tint for active/border emphasis. */
   tint?: string;
-  /** Make the border/glow louder (selected / featured cards). */
+  /** Slightly stronger emphasis (selected / featured panels). */
   active?: boolean;
-  /** Show the thin gradient-like top highlight line. */
+  /** Show a subtle top highlight. */
   highlight?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * The basic "premium card" surface used across the redesign. A translucent
- * glass fill, a hairline neon border and a soft shadow replace the old flat
- * `#1a1a2e` rectangles.
+ * Premium glass surface used across the app.
+ * Clean rounded frosted card with soft depth and subtle accent.
  */
 export default function NeonSurface({
   children,
@@ -27,20 +26,20 @@ export default function NeonSurface({
   style,
 }: Props) {
   const { colors } = useTheme();
+  const isLight = isLightColor(colors.background);
   return (
     <View
       style={[
         styles.surface,
-        glass(colors, tint, active ? 0.94 : 0.82),
-        active ? styles.active : null,
-        lift(tint, active ? 0.32 : 0.22, active ? 14 : 8),
+        inkPanel(colors, tint, active),
+        lift(isLight ? '#98A2B3' : tint, isLight ? (active ? 0.14 : 0.08) : (active ? 0.22 : 0.14), active ? 10 : 6),
         style,
       ]}
     >
       {highlight ? (
         <View
           pointerEvents="none"
-          style={[styles.highlight, { backgroundColor: alpha(tint, active ? 0.85 : 0.5) }]}
+          style={[styles.highlight, { backgroundColor: alpha(isLight ? '#FFFFFF' : tint, isLight ? 0.95 : 0.25) }]}
         />
       ) : null}
       {children}
@@ -50,17 +49,14 @@ export default function NeonSurface({
 
 const styles = StyleSheet.create({
   surface: {
-    borderRadius: radius.card,
+    position: 'relative',
     overflow: 'hidden',
-  },
-  active: {
-    borderWidth: 1.4,
   },
   highlight: {
     position: 'absolute',
     top: 0,
-    left: radius.card,
-    right: radius.card,
+    left: 16,
+    right: 16,
     height: 1,
   },
 });

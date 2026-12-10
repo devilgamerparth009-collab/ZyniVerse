@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LIST_PERF } from '../utils/listPerf';
 import {
   Alert,
   Animated,
@@ -8,6 +9,7 @@ import {
   Modal,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -32,7 +34,38 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import { api, mediaImageUrl } from '../services/api';
 import { ChannelSummary, StoryItem } from '../types/social';
 import { spacing, fontSize, borderRadius } from '../theme';
+import { alpha, auraTint, ink, neon, panel, radius, space } from '../theme/cinematic';
 import { formatCount, timeAgo } from '../utils/helpers';
+import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
+import FadeInView from '../components/FadeInView';
+
+function InkMarks({ tint, hero = false }: { tint: string; hero?: boolean }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      <View
+        style={[
+          styles.inkSpine,
+          {
+            backgroundColor: alpha(tint, hero ? 1 : 0.72),
+            width: hero ? panel.spine + 1 : panel.spine,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.inkSlash,
+          hero && styles.heroSlash,
+          {
+            backgroundColor: alpha(ink.line, hero ? 0.72 : 0.38),
+            width: hero ? 58 : 30,
+            transform: [{ rotate: `${panel.slash}deg` }],
+          },
+        ]}
+      />
+    </View>
+  );
+}
 
 const STORY_MS = 5000;
 type MediaType = 'image' | 'video';
@@ -241,6 +274,15 @@ export default function StoriesScreen() {
     }
   };
 
+  const dailyStoryTemplate = () => {
+    const today = new Date().toLocaleDateString('en-IN', { weekday:'long', day:'numeric', month:'short' });
+    setCaption((v)=> v || `🔥 ZyniVerse Daily • ${today}\nWhat are you watching today? Drop your pick 👇`);
+    setFormOpen(true);
+  };
+  const inviteFriends = async () => {
+    try { await Share.share({ message: 'Join me on ZyniVerse for anime stories, updates & fandom: https://zyniverse.in' }); } catch {}
+  };
+
   const createStory = async () => {
     const url = mediaUrl.trim();
     if (!/^https?:\/\//i.test(url)) {
@@ -272,6 +314,16 @@ export default function StoriesScreen() {
 
   const renderRings = () => (
     <View>
+      <FadeInView delay={20} duration={460} from="right" style={styles.heroWrap}>
+        <NeonSurface tint={neon.magenta} active style={styles.hero}>
+          <InkMarks tint={neon.magenta} hero />
+          <Text style={[styles.heroEyebrow, { color: neon.magenta }]}>MOMENTS</Text>
+          <Text style={[styles.heroTitle, { color: colors.text }]}>Catch up in a blink</Text>
+          <Text style={[styles.heroCopy, { color: colors.textMuted }]}>
+            Tap a ring to watch the latest moments, then share one of your own.
+          </Text>
+        </NeonSurface>
+      </FadeInView>
       <View style={styles.sectionHead}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Stories</Text>
         <TouchableOpacity
@@ -286,8 +338,14 @@ export default function StoriesScreen() {
       </View>
 
       {formOpen && (
-        <View style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <NeonSurface
+          tint={neon.magenta}
+          active
+          style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <InkMarks tint={neon.magenta} />
           <Text style={[styles.formTitle, { color: colors.text }]}>Share a story</Text>
+          <Text style={{ color: colors.textDim, fontSize: 12, marginBottom: 10 }}>Add image/video, write a caption, mention friends in text (e.g. @name), then share.</Text>
           <TextInput
             value={mediaUrl}
             onChangeText={setMediaUrl}
@@ -366,7 +424,7 @@ export default function StoriesScreen() {
           {!!channelsError && <Text style={[styles.formError, { color: colors.error }]}>{channelsError}</Text>}
           {!!formError && <Text style={[styles.formError, { color: colors.error }]}>{formError}</Text>}
           <PillButton label={creating ? 'Sharing…' : 'Share story'} busy={creating} onPress={() => void createStory()} />
-        </View>
+        </NeonSurface>
       )}
 
       {groups.length > 0 && (
@@ -406,6 +464,7 @@ export default function StoriesScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientGlow tint={neon.magenta} tintAlt={auraTint(1)} intensity={0.85} />
       <ScreenHeader title="Stories" emoji="✨" subtitle="Moments from the community" />
 
       {checking ? (
@@ -419,7 +478,7 @@ export default function StoriesScreen() {
       ) : (
         <>
           {!!error && <Text style={[styles.inlineError, { color: colors.error }]}>{error}</Text>}
-          <FlatList
+          <FlatList {...LIST_PERF}
             data={stories}
             keyExtractor={(item) => item.id}
             ListHeaderComponent={renderRings}
@@ -445,32 +504,41 @@ export default function StoriesScreen() {
             }
             renderItem={({ item, index }) => {
               const groupLabel = item.channel?.name || item.user.username;
+              const unseen = !isViewed(item);
               return (
-                <TouchableOpacity
-                  style={[styles.storyRow, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                  onPress={() => setViewerIndex(index)}
-                  activeOpacity={0.8}
-                >
-                  <SafeImage
-                    uri={item.mediaUrl}
-                    fallbackLabel={groupLabel}
-                    style={styles.storyThumb}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.storyAuthor, { color: colors.text }]} numberOfLines={1}>
-                      {groupLabel}
-                    </Text>
-                    {!!item.caption && (
-                      <Text style={[styles.storyCaption, { color: colors.textMuted }]} numberOfLines={2}>
-                        {item.caption}
-                      </Text>
-                    )}
-                    <Text style={[styles.storyMeta, { color: colors.textDim }]}>
-                      {timeAgo(item.createdAt)} · {formatCount(item.viewCount)} views
-                    </Text>
-                  </View>
-                  {!isViewed(item) && <View style={[styles.unseenDot, { backgroundColor: colors.primary }]} />}
-                </TouchableOpacity>
+                <FadeInView delay={Math.min(index * 28, 400)} from={index % 2 ? 'right' : 'left'}>
+                  <TouchableOpacity
+                    onPress={() => setViewerIndex(index)}
+                    activeOpacity={0.8}
+                  >
+                    <NeonSurface
+                      tint={neon.magenta}
+                      active={unseen}
+                      style={[styles.storyRow, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                    >
+                      <InkMarks tint={neon.magenta} />
+                      <SafeImage
+                        uri={item.mediaUrl}
+                        fallbackLabel={groupLabel}
+                        style={styles.storyThumb}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.storyAuthor, { color: colors.text }]} numberOfLines={1}>
+                          {groupLabel}
+                        </Text>
+                        {!!item.caption && (
+                          <Text style={[styles.storyCaption, { color: colors.textMuted }]} numberOfLines={2}>
+                            {item.caption}
+                          </Text>
+                        )}
+                        <Text style={[styles.storyMeta, { color: colors.textDim }]}>
+                          {timeAgo(item.createdAt)} · {formatCount(item.viewCount)} views
+                        </Text>
+                      </View>
+                      {unseen && <View style={[styles.unseenDot, { backgroundColor: colors.primary }]} />}
+                    </NeonSurface>
+                  </TouchableOpacity>
+                </FadeInView>
               );
             }}
           />
@@ -552,7 +620,15 @@ export default function StoriesScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  inkSpine: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  inkSlash: { position: 'absolute', top: 9, right: 12, height: 2, borderRadius: 1 },
+  heroSlash: { top: 14, right: 22, height: 3 },
   inlineError: { fontSize: fontSize.xs, textAlign: 'center', paddingTop: spacing.sm },
+  heroWrap: { marginBottom: spacing.md },
+  hero: { padding: space.comfortable, borderRadius: radius.card },
+  heroEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
+  heroTitle: { fontSize: 20, fontWeight: '900', marginTop: 6 },
+  heroCopy: { fontSize: fontSize.xs, lineHeight: 18, marginTop: 8 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
   sectionTitle: { fontSize: fontSize.md, fontWeight: '800' },
   createBtn: { borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 12, paddingVertical: 6 },
@@ -563,20 +639,20 @@ const styles = StyleSheet.create({
   mediaTypes: { flexDirection: 'row', gap: spacing.sm },
   mediaTypeBtn: { borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 14, paddingVertical: 6 },
   mediaTypeText: { fontSize: fontSize.xs, fontWeight: '800' },
-  formHint: { fontSize: 10, fontWeight: '700' },
+  formHint: { fontSize: 12, fontWeight: '700' },
   formError: { fontSize: fontSize.xs },
   channelChips: { gap: 6, paddingBottom: 4 },
   channelChip: { borderWidth: 1, borderRadius: borderRadius.full, paddingHorizontal: 12, paddingVertical: 6 },
-  channelChipText: { fontSize: 10, fontWeight: '800' },
+  channelChipText: { fontSize: 12, fontWeight: '800' },
   ringRow: { gap: spacing.md, paddingVertical: spacing.sm, paddingBottom: spacing.md },
   ringItem: { width: 72, alignItems: 'center' },
-  ringLabel: { fontSize: 10, fontWeight: '700', marginTop: 5, textAlign: 'center' },
-  ringMeta: { fontSize: 9, fontWeight: '800', marginTop: 1 },
+  ringLabel: { fontSize: 12, fontWeight: '700', marginTop: 5, textAlign: 'center' },
+  ringMeta: { fontSize: 11, fontWeight: '800', marginTop: 1 },
   storyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderWidth: 1, borderRadius: borderRadius.md, padding: spacing.sm, marginBottom: spacing.sm },
   storyThumb: { width: 54, height: 68, borderRadius: borderRadius.sm },
   storyAuthor: { fontSize: fontSize.sm, fontWeight: '800' },
   storyCaption: { fontSize: fontSize.xs, marginTop: 2, lineHeight: 17 },
-  storyMeta: { fontSize: 10, marginTop: 4 },
+  storyMeta: { fontSize: 12, marginTop: 4 },
   unseenDot: { width: 8, height: 8, borderRadius: 4 },
   viewer: { flex: 1, backgroundColor: '#050508' },
   viewerImage: { ...StyleSheet.absoluteFillObject },
@@ -590,10 +666,10 @@ const styles = StyleSheet.create({
   progressFill: { height: 3, borderRadius: 2 },
   viewerIdentity: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 12 },
   viewerName: { color: '#fff', fontSize: fontSize.sm, fontWeight: '800' },
-  viewerTime: { color: 'rgba(255,255,255,0.65)', fontSize: 10, marginTop: 2 },
+  viewerTime: { color: 'rgba(255,255,255,0.65)', fontSize: 12, marginTop: 2 },
   viewerClose: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' },
   viewerCloseText: { color: '#fff', fontSize: 16, fontWeight: '800' },
   viewerBottom: { position: 'absolute', left: 0, right: 0, bottom: 44, paddingHorizontal: spacing.lg, alignItems: 'center', zIndex: 2 },
   viewerCaption: { color: '#fff', fontSize: fontSize.sm, textAlign: 'center', lineHeight: 20, textShadowColor: '#000', textShadowRadius: 4 },
-  viewerCounter: { color: 'rgba(255,255,255,0.7)', fontSize: 10, marginTop: 10 },
+  viewerCounter: { color: 'rgba(255,255,255,0.7)', fontSize: 12, marginTop: 10 },
 });

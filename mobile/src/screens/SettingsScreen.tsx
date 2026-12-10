@@ -13,6 +13,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
 import { useTheme } from '../hooks/useTheme';
 import { checkForUpdate, currentVersionName } from '../services/updater';
+import { applyOtaUpdate, checkAndFetchOtaUpdate, getOtaInfo } from '../services/otaUpdates';
 import FadeInView from '../components/FadeInView';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
 import { api, getCurrentUser } from '../services/api';
@@ -108,6 +109,7 @@ export default function SettingsScreen() {
   // show 1.2.0 / 1.4.1 on a 1.5.0 build.
   const installedVersion = currentVersionName() || APP_VERSION;
   const [updateLabel, setUpdateLabel] = useState('Check for updates');
+  const [otaLabel, setOtaLabel] = useState('Check for small update');
 
   const [loggedIn, setLoggedIn] = useState(false);
   const [username, setUsername] = useState('');
@@ -260,7 +262,7 @@ export default function SettingsScreen() {
             <Text style={styles.themeLabel}>Theme</Text>
             <View style={styles.themeGrid}>
               {([
-                { key: 'default', label: '🌆 Cyberpunk', desc: 'Neon cyan & purple', accent: '#00ffe0', bg: '#08090f' },
+                { key: 'default', label: '🍑 Anime Premium', desc: 'Peach, sakura pink & violet', accent: '#FF5FA2', bg: '#FFF8F3' },
                 {
                   key: 'christmas',
                   label: '🎄 Christmas',
@@ -270,7 +272,7 @@ export default function SettingsScreen() {
                 },
                 { key: 'launch', label: '✨ Aurora Launch', desc: 'Electric cyan & violet glow', accent: '#22d3ee', bg: '#050b16' },
                 { key: 'night', label: '🌙 Midnight', desc: 'Deep indigo & slate', accent: '#818cf8', bg: '#070b14' },
-                { key: 'light', label: '☀️ Minimal Light', desc: 'Crisp clean slate', accent: '#4f46e5', bg: '#f8fafc' },
+                { key: 'light', label: '☀️ Minimal Light', desc: 'Cool paper & indigo ink', accent: '#6D5EF6', bg: '#F7F8FC' },
               ] as { key: ThemeMode; label: string; desc: string; accent: string; bg: string }[]).map(t => {
                 const active = themeMode === t.key;
                 return (
@@ -302,6 +304,29 @@ export default function SettingsScreen() {
               label="App update"
               value={updateLabel}
               onPress={() => navigation.navigate('Update')}
+            />
+            <SettingRow
+              label="Small update (JS)"
+              value={otaLabel}
+              onPress={() => {
+                void (async () => {
+                  setOtaLabel('Checking...');
+                  const s = await checkAndFetchOtaUpdate();
+                  if (s.kind === 'downloaded') {
+                    setOtaLabel('Ready - restart');
+                    Alert.alert('Small update ready', 'Restart now to apply it (no full APK download).', [
+                      { text: 'Later', style: 'cancel' },
+                      { text: 'Restart now', onPress: () => { void applyOtaUpdate(); } },
+                    ]);
+                  } else if (s.kind === 'up-to-date') {
+                    setOtaLabel('Up to date');
+                  } else if (s.kind === 'disabled') {
+                    setOtaLabel('Not configured');
+                  } else {
+                    setOtaLabel('Check failed');
+                  }
+                })();
+              }}
             />
             <SettingRow label="Invite friends" onPress={() => void shareApp()} />
             <SettingRow label="Website" value="zyverse.in" onPress={() => openLink('https://zyverse.in')} />
@@ -396,7 +421,7 @@ const styles = themed(() => ({
     fontWeight: '600',
   },
   dubTextActive: {
-    color: '#0a0a0f',
+    color: '#FFFFFF',
     fontWeight: '800',
   },
   dubHint: {
@@ -467,16 +492,16 @@ const styles = themed(() => ({
   },
   themeCardDesc: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
   },
   themeActive: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     marginTop: 4,
   },
   themeHint: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: spacing.md,
     textAlign: 'center',
   },

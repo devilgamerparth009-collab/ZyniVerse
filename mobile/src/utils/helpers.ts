@@ -135,11 +135,18 @@ export function animeTitle(anime?: {
 
 export function animePoster(anime?: {
   coverImage?: { large?: string | null; medium?: string | null; extraLarge?: string | null } | null;
+  image?: string | null;
+  poster?: string | null;
+  bannerImage?: string | null;
 } | null): string | undefined {
+  const a: any = anime;
   return (
-    anime?.coverImage?.extraLarge ||
-    anime?.coverImage?.large ||
-    anime?.coverImage?.medium ||
+    a?.coverImage?.extraLarge ||
+    a?.coverImage?.large ||
+    a?.coverImage?.medium ||
+    a?.image ||
+    a?.poster ||
+    a?.bannerImage ||
     undefined
   );
 }

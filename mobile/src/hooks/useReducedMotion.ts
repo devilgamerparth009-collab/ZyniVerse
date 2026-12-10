@@ -1,45 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { AccessibilityInfo } from 'react-native';
 
-// Resolve once at module load so the first render already knows the OS setting
-// when it is available; decorative animations must not start before this.
-let cachedReduceMotion = false;
-AccessibilityInfo.isReduceMotionEnabled?.()
-  .then((value) => {
-    cachedReduceMotion = !!value;
-  })
-  .catch(() => {
-    cachedReduceMotion = false;
-  });
-
 /**
- * Tracks the device "reduce motion" setting so decorative loops and entrances
- * can be skipped for users who asked the OS to minimise animation.
+ * One subscription for the whole app. Earlier every PressableScale/FadeInView
+ * opened its own native listener (hundreds on a single screen), which cost more
+ * than the animations themselves on low-end devices.
  */
+let cachedReduceMotion = false;
+let listenerCount = 0;
+const listeners = new Set<() => void>();
+
+function publish(value?: boolean) {
+  const next = !!value;
+  if (next === cachedReduceMotion) return;
+  cachedReduceMotion = next;
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  if (listenerCount === 0) {
+    listenerCount = 1;
+    AccessibilityInfo.isReduceMotionEnabled?.().then(publish).catch(() => publish(false));
+    AccessibilityInfo.addEventListener?.('reduceMotionChanged', publish);
+  }
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot() {
+  return cachedReduceMotion;
+}
+
+function getServerSnapshot() {
+  return false;
+}
+
+/** Tracks the OS "reduce motion" setting without per-component native work. */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(cachedReduceMotion);
-
-  useEffect(() => {
-    let mounted = true;
-    const update = (value?: boolean) => {
-      cachedReduceMotion = !!value;
-      if (mounted) setReduced(!!value);
-    };
-
-    AccessibilityInfo.isReduceMotionEnabled?.()
-      .then(update)
-      .catch(() => update(false));
-
-    let subscription: { remove: () => void } | undefined;
-    if (AccessibilityInfo.addEventListener) {
-      subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', update);
-    }
-
-    return () => {
-      mounted = false;
-      subscription?.remove();
-    };
-  }, []);
-
-  return reduced;
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

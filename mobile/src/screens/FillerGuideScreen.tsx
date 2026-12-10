@@ -10,6 +10,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, themed, spacing, fontSize, borderRadius } from '../theme';
 import { useTheme } from '../hooks/useTheme';
 import AmbientGlow from '../components/cinematic/AmbientGlow';
+import NeonSurface from '../components/cinematic/NeonSurface';
 import { getEpisodeTypeColor } from '../utils/helpers';
 import FillerProgress from '../components/FillerProgress';
 import FadeInView from '../components/FadeInView';
@@ -165,7 +166,7 @@ export default function FillerGuideScreen() {
               duration={300}
               offset={10}
             >
-              <View style={[styles.episodeItem, { borderLeftColor: getEpisodeTypeColor(ep.type) }]}>
+              <NeonSurface tint={getEpisodeTypeColor(ep.type)} style={styles.episodeItem}>
                 <View style={styles.episodeInfo}>
                   <Text style={styles.episodeNumber}>Ep. {ep.episode}</Text>
                   {!!ep.title ? <Text style={styles.episodeTitle}>{ep.title}</Text> : null}
@@ -180,7 +181,7 @@ export default function FillerGuideScreen() {
                     {ep.type}
                   </Text>
                 </View>
-              </View>
+              </NeonSurface>
             </FadeInView>
           ))}
         </View>
@@ -193,15 +194,17 @@ export default function FillerGuideScreen() {
       <AmbientGlow tint={primaryAccent} tintAlt="#fbbf24" intensity={0.7} />
       <ScrollView
       style={[styles.container, { backgroundColor: 'transparent' }]}
+      contentContainerStyle={{ paddingBottom: 40 }}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={primaryAccent} />
       }
     >
       <FadeInView duration={360}>
-        <View style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <NeonSurface tint={primaryAccent} active style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <SafeImage
             uri={image}
+            lookupTitle={displayTitle}
             fallbackLabel={displayTitle}
             style={styles.heroPoster}
             accessibilityLabel={displayTitle}
@@ -215,7 +218,7 @@ export default function FillerGuideScreen() {
               Skip the filler. Keep the story.
             </Text>
           </View>
-        </View>
+        </NeonSurface>
       </FadeInView>
 
       {state.kind === 'loading' ? (
@@ -232,7 +235,7 @@ export default function FillerGuideScreen() {
           <Text style={[styles.stateTitle, { color: colors.text }]}>Could not load the guide</Text>
           <Text style={[styles.stateText, { color: colors.textMuted }]}>{state.message}</Text>
           <PressableScale onPress={fetchData} style={[styles.retryBtn, { backgroundColor: primaryAccent }]}>
-            <Text style={[styles.retryText, { color: '#0a0a0f' }]}>Try again</Text>
+            <Text style={[styles.retryText, { color: '#FFFFFF' }]}>Try again</Text>
           </PressableScale>
         </View>
       ) : state.kind === 'no-data' ? (
@@ -246,7 +249,7 @@ export default function FillerGuideScreen() {
             try another title.
           </Text>
           <PressableScale onPress={fetchData} style={[styles.retryBtn, { backgroundColor: primaryAccent }]}>
-            <Text style={[styles.retryText, { color: '#0a0a0f' }]}>Check again</Text>
+            <Text style={[styles.retryText, { color: '#FFFFFF' }]}>Check again</Text>
           </PressableScale>
           <PressableScale
             onPress={() => navigation.navigate('FillerLibrary')}
